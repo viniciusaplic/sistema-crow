@@ -360,7 +360,7 @@ tbody td{padding:11px 16px;font-size:14px}
            navegador está servindo cache. Atualizado a cada entrega. -->
       <span id="build-stamp" title="Versão publicada — se não bater com a última entrega, o GitHub Pages não publicou ou o navegador está com cache antigo"
             style="font-size:11px;font-weight:600;color:rgba(255,255,255,.85);background:rgba(255,255,255,.12);padding:3px 9px;border-radius:20px;margin:0 4px;white-space:nowrap;cursor:help"
-            onclick="alert('Versão desta build: 27/11/2026 16:55\n\nSe não for a mais recente, force o recarregamento com Ctrl+F5 ou verifique se o deploy do GitHub Pages falhou.')">v 27/11/2026 16:55</span>
+            onclick="alert('Versão desta build: 03/12/2026 12:05\n\nSe não for a mais recente, force o recarregamento com Ctrl+F5 ou verifique se o deploy do GitHub Pages falhou.')">v 03/12/2026 12:05</span>
       <button class="btn-sair" onclick="sair()">Sair</button>
     </div>
   </div>
@@ -453,6 +453,7 @@ tbody td{padding:11px 16px;font-size:14px}
       <div id="dash-meta-mes" class="admin-only"></div>
       <div class="section-header admin-only" id="dash-clientes-novos-header" style="display:none"><div class="section-title">👤 Clientes Novos — Pendentes no W3</div></div>
       <div id="dash-clientes-novos-wrap" class="admin-only"></div>
+      <div id="dash-esfriando-wrap"></div>
       <div class="section-header" id="dash-pedidos-header"><div class="section-title">Pedidos Recentes</div></div>
       <div id="dash-pedidos-wrap"></div>
     </div>
@@ -4444,6 +4445,82 @@ function resetarPrivacidade(){
   aplicarPrivacidade();
 }
 
+// ══ CLIENTES ESFRIANDO (Painel) ══
+// Alerta no Painel: clientes da carteira com 40 a 89 dias sem compra faturada (aos 90 vira inativo).
+// Economia de Firebase: usa o nó pequeno clientes_ultima_compra (o mesmo da Reativação WhatsApp),
+// lido UMA vez por sessão e mantido em memória (registrarUltimaCompraCliente já o atualiza a cada
+// faturamento). Não varre pedidos. Cliente com pedido no mês (já carregado pelo Painel) sai da lista.
+const ESF_DIAS_ALERTA = 40;
+const ESF_DIAS_INATIVO = 90;
+const ESF_MOSTRAR = 10;
+let esfDados = [];
+let esfVerTodos = false;
+async function renderClientesEsfriandoPainel(meusPedidos){
+  const wrap = document.getElementById('dash-esfriando-wrap');
+  if(!wrap) return;
+  try {
+    if(!CLIENTES_DB.length) await carregarClientesFirebase();
+    if(reatUltimaCompra === null){
+      const snap = await lerNoCache(REAT_NO);
+      reatUltimaCompra = snap.val() || {};
+    }
+    const admin = !!usuarioLogado.admin;
+    let base = CLIENTES_DB.filter(c => c && c.nome && !c.inativo && c._key);
+    if(!admin) base = base.filter(c => c.vendedor_id === usuarioLogado.id);
+    // Quem já tem pedido neste mês (não cancelado, não orçamento) não precisa de alerta
+    const comPedidoMes = new Set((meusPedidos||[]).map(p => reatNormNome(p.cliente_nome)));
+    esfDados = [];
+    base.forEach(c => {
+      const ult = reatUltimaCompra[c._key];
+      if(!ult) return;
+      const dias = reatDiasDesde(ult);
+      if(dias === null || dias < ESF_DIAS_ALERTA || dias >= ESF_DIAS_INATIVO) return;
+      if(comPedidoMes.has(reatNormNome(c.nome))) return;
+      esfDados.push({ c, ult, dias });
+    });
+    esfDados.sort((a,b) => b.dias - a.dias || (a.c.nome||'').localeCompare(b.c.nome||''));
+    esfVerTodos = false;
+    renderClientesEsfriandoLista();
+  } catch(e){ console.warn('[CROW] clientes esfriando:', e); wrap.innerHTML = ''; }
+}
+function renderClientesEsfriandoLista(){
+  const wrap = document.getElementById('dash-esfriando-wrap');
+  if(!wrap) return;
+  const admin = !!usuarioLogado.admin;
+  const selAnt = document.getElementById('esf-f-vendedor');
+  const fVend = admin && selAnt ? selAnt.value : '';
+  let itens = fVend ? esfDados.filter(i => (i.c.vendedor_nome||'(sem vendedor)') === fVend) : esfDados;
+  if(!esfDados.length){ wrap.innerHTML = ''; return; }
+  const cor = d => d >= 75 ? { b:'#dc2626', bg:'#fef2f2', t:'#991b1b' } : (d >= 60 ? { b:'#ea580c', bg:'#fff7ed', t:'#9a3412' } : { b:'#d97706', bg:'#fffbeb', t:'#92400e' });
+  const nomesVend = admin ? [...new Set(esfDados.map(i => i.c.vendedor_nome || '(sem vendedor)'))].sort() : [];
+  const mostrar = esfVerTodos ? itens : itens.slice(0, ESF_MOSTRAR);
+  const fmt = d => new Date(d.slice(0,10)+'T00:00').toLocaleDateString('pt-BR');
+  wrap.innerHTML = `
+    <div class="section-header" style="flex-wrap:wrap;gap:8px">
+      <div class="section-title">⚠️ Clientes esfriando (${itens.length})</div>
+      ${admin ? `<select id="esf-f-vendedor" onchange="esfVerTodos=false;renderClientesEsfriandoLista()" style="max-width:220px;padding:6px 8px;border:1px solid var(--border);border-radius:6px;font-size:13px">
+        <option value="">Todos os vendedores</option>
+        ${nomesVend.map(n => `<option value="${esc(n)}" ${n===fVend?'selected':''}>${esc(n)}</option>`).join('')}
+      </select>` : ''}
+    </div>
+    <div style="font-size:12px;color:var(--muted);margin:-4px 0 10px">De ${ESF_DIAS_ALERTA} a ${ESF_DIAS_INATIVO-1} dias sem compra faturada. Com ${ESF_DIAS_INATIVO} dias o cliente fica inativo.</div>
+    ${mostrar.map(i => { const k = cor(i.dias); const falta = ESF_DIAS_INATIVO - i.dias; return `
+      <div class="pedido-card" style="border-left:4px solid ${k.b}">
+        <div class="pedido-card-header" style="flex-wrap:wrap;gap:6px">
+          <div style="min-width:0">
+            <div class="pedido-card-num" style="word-break:break-word">${esc(i.c.nome)}</div>
+            <div style="font-size:12px;color:var(--muted);margin-top:2px">
+              Última compra: <strong>${fmt(i.ult)}</strong>${i.c.cidade ? ' · ' + esc(i.c.cidade) : ''}${admin ? ' · ' + esc(i.c.vendedor_nome || 'sem vendedor') : ''}
+            </div>
+          </div>
+          <span style="background:${k.bg};color:${k.t};border:1px solid ${k.b};border-radius:999px;padding:3px 10px;font-size:12px;font-weight:700;white-space:nowrap">${i.dias} dias sem compra</span>
+        </div>
+        <div class="pedido-card-info" style="color:${k.t};font-weight:600">⏳ Fica inativo em ${falta} dia${falta===1?'':'s'}${i.c.telefone ? ' <span style="color:var(--muted);font-weight:400">· 📞 ' + esc(i.c.telefone) + '</span>' : ''}</div>
+      </div>`; }).join('')}
+    ${itens.length > ESF_MOSTRAR ? `<div style="text-align:center;margin:6px 0 14px"><button class="btn btn-outline btn-sm" onclick="esfVerTodos=!esfVerTodos;renderClientesEsfriandoLista()">${esfVerTodos ? 'Mostrar menos' : 'Ver todos (' + itens.length + ')'}</button></div>` : ''}
+  `;
+}
+
 async function renderPainel(){
   renderAlertasManutencao();
   renderConferenciasPendentesPainel();
@@ -4459,6 +4536,7 @@ async function renderPainel(){
     const headerPedidos = document.getElementById('dash-pedidos-header');
     if(headerPedidos) headerPedidos.style.display = 'none';
     document.getElementById('dash-pedidos-wrap').innerHTML = '';
+    const elEsf = document.getElementById('dash-esfriando-wrap'); if(elEsf) elEsf.innerHTML = '';
     return;
   }
 
@@ -4567,6 +4645,9 @@ async function renderPainel(){
       }
     } catch(e){ /* silencioso — não deve travar o resto do painel */ }
   }
+
+  // Clientes da carteira entre 40 e 89 dias sem compra (alerta antes de virar inativo)
+  if(!ehExpedicao()) renderClientesEsfriandoPainel(meusPedidos);
 
   // Painel mostra só pedidos ativos (Aguardando Aprovação, Aprovado, Em Separação)
   const statusAtivos = ['AA', 'EA', 'AP', 'EX'];
