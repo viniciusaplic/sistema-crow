@@ -360,7 +360,7 @@ tbody td{padding:11px 16px;font-size:14px}
            navegador está servindo cache. Atualizado a cada entrega. -->
       <span id="build-stamp" title="Versão publicada — se não bater com a última entrega, o GitHub Pages não publicou ou o navegador está com cache antigo"
             style="font-size:11px;font-weight:600;color:rgba(255,255,255,.85);background:rgba(255,255,255,.12);padding:3px 9px;border-radius:20px;margin:0 4px;white-space:nowrap;cursor:help"
-            onclick="alert('Versão desta build: 03/12/2026 12:05\n\nSe não for a mais recente, force o recarregamento com Ctrl+F5 ou verifique se o deploy do GitHub Pages falhou.')">v 03/12/2026 12:05</span>
+            onclick="alert('Versão desta build: 04/12/2026 15:20\n\nSe não for a mais recente, force o recarregamento com Ctrl+F5 ou verifique se o deploy do GitHub Pages falhou.')">v 04/12/2026 15:20</span>
       <button class="btn-sair" onclick="sair()">Sair</button>
     </div>
   </div>
@@ -14212,7 +14212,7 @@ function enfRender(){
     <div style="padding:12px 18px;border-top:1px solid var(--border);display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">
       <button class="btn btn-outline" onclick="enfFechar()">Fechar</button>
       <button class="btn btn-outline" onclick="enfSalvar()">💾 Salvar</button>
-      <button class="btn btn-primary" ${pronta ? '' : 'disabled title="Importe a planilha de ST ou marque Sem ST / lançado à mão"'} onclick="enfCopiarLogAtual()">📋 Salvar e copiar para o LOG</button>
+      <button class="btn btn-primary" ${pronta ? '' : 'title="ST ainda como Aguardando: o sistema vai perguntar se esta compra é Sem ST"'} onclick="enfCopiarLogAtual()">📋 Salvar e copiar para o LOG</button>
     </div>
   </div>`;
   document.body.appendChild(ov);
@@ -14356,7 +14356,12 @@ async function enfCopiarTexto(txt){
 
 async function enfCopiarLogAtual(){
   if(!ENF) return;
-  if(!enfSituacaoPronta({ st_situacao: ENF.st_situacao })){ toast('Importe a planilha de ST (ou marque Sem ST / lançado à mão) antes de copiar','error'); return; }
+  if(!enfSituacaoPronta({ st_situacao: ENF.st_situacao })){
+    // Antes o botão ficava desabilitado sem aviso nenhum (parecia que não fazia nada). Agora pergunta.
+    if(!confirm('O ST desta entrada está como "Aguardando planilha de ST".\n\nEsta compra NÃO tem ST?\n\nOK = marcar "Sem ST nesta compra", salvar e copiar para o LOG.\nCancelar = voltar (para importar a planilha de ST ou lançar o ST à mão).')) return;
+    ENF.st_situacao = 'sem_st';
+    ENF.alterado = true;
+  }
   if(ENF.copiado_log_em && !confirm('Esta entrada já foi copiada para o LOG em ' + new Date(ENF.copiado_log_em).toLocaleString('pt-BR') + (ENF.copiado_log_por ? ' por ' + ENF.copiado_log_por : '') + '.\n\nCopiar de novo? (cuidado para não colar duas vezes no LOG)')) return;
   const linhas = enfLinhasLog(ENF.c, { ...ENF, itens: ENF.itens });
   if(!linhas.length){ toast('Nenhum item com quantidade para copiar','error'); return; }
