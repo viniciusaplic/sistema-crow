@@ -360,7 +360,7 @@ tbody td{padding:11px 16px;font-size:14px}
            navegador está servindo cache. Atualizado a cada entrega. -->
       <span id="build-stamp" title="Versão publicada — se não bater com a última entrega, o GitHub Pages não publicou ou o navegador está com cache antigo"
             style="font-size:11px;font-weight:600;color:rgba(255,255,255,.85);background:rgba(255,255,255,.12);padding:3px 9px;border-radius:20px;margin:0 4px;white-space:nowrap;cursor:help"
-            onclick="alert('Versão desta build: 04/12/2026 15:20\n\nSe não for a mais recente, force o recarregamento com Ctrl+F5 ou verifique se o deploy do GitHub Pages falhou.')">v 07/12/2026 09:10</span>
+            onclick="alert('Versão desta build: 07/12/2026 11:20\n\nSe não for a mais recente, force o recarregamento com Ctrl+F5 ou verifique se o deploy do GitHub Pages falhou.')">v 07/12/2026 11:20</span>
       <button class="btn-sair" onclick="sair()">Sair</button>
     </div>
   </div>
@@ -10980,6 +10980,27 @@ async function verDetalheOP(key){
     </div>`;
   }
 
+  // OP travada: a conclusão começou e não terminou (parte do estoque pode ter sido movimentada).
+  // Ninguém conclui de novo; só o admin finaliza, depois de acertar o estoque à mão.
+  if(op.conclusao_lock && op.status !== 'concluida'){
+    const lk = op.conclusao_lock;
+    const quando = lk.ts ? new Date(lk.ts).toLocaleString('pt-BR') : '—';
+    acoes = `<div style="background:#fff5f5;border:1px solid #dc2626;border-radius:8px;padding:12px 14px;margin-bottom:10px;font-size:13px;line-height:1.6;color:#991b1b">
+        🔒 <strong>OP travada.</strong> A conclusão foi iniciada por <strong>${esc(lk.por||'?')}</strong> em ${quando} e não terminou.
+        Parte do estoque pode ter sido movimentada — <strong>não conclua de novo</strong>.
+      </div>` + (usuarioLogado?.admin ? `
+      <div style="font-size:12px;color:var(--muted);margin-bottom:8px;line-height:1.5">
+        Antes de finalizar, confira em Estoque ▸ Movimentações as linhas "OP #${op.numero}" e lance à mão o que faltou
+        (saída dos insumos e entrada do produto pronto). Este botão <strong>não mexe no estoque</strong>: só marca a OP como concluída e tira a trava.
+      </div>
+      <div class="form-row single"><div class="form-group">
+        <label>Quantidade Produzida</label>
+        <input type="number" id="op-qtd-finalizar-travada" value="${op.qtd_solicitada}" min="1">
+      </div></div>
+      <button class="btn btn-primary" style="width:100%;background:#dc2626;border-color:#dc2626" onclick="finalizarOPTravada('${key}')">🔓 Finalizar OP travada (sem mexer no estoque)</button>`
+      : `<div style="font-size:13px;color:var(--muted)">Acione o administrador.</div>`);
+  }
+
   document.getElementById('op-detalhe-conteudo').innerHTML = `
     <div class="modal-title">OP #${op.numero} — ${esc(op.produto_nome)}</div>
     <div style="margin-bottom:14px">
@@ -11196,6 +11217,49 @@ async function cancelarOP(key){
   await renderProducao();
   if(!res.committed){ toast('A OP foi alterada por outro usuário e não foi cancelada.','error'); return; }
   toast('✓ OP cancelada','success');
+}
+
+// Finaliza uma OP cuja conclusão travou no meio. NÃO movimenta estoque: o admin já acertou
+// as movimentações à mão. Só marca concluída, grava quem finalizou e remove a trava.
+let opFinalizandoTravada = false;
+async function finalizarOPTravada(key){
+  if(!usuarioLogado || !usuarioLogado.admin){ toast('Acesso restrito a administradores','error'); return; }
+  if(opFinalizandoTravada){ toast('Aguarde, finalizando...','error'); return; }
+  const snapOP = await db.ref('ordens_producao/'+key).once('value'); // direto do banco, nunca da memória
+  if(!snapOP.exists()){ toast('Esta OP não existe mais.','error'); fecharModal('modal-op-detalhe'); await renderProducao(); return; }
+  const op = { key, ...snapOP.val() };
+  if(op.status === 'concluida'){ toast('Esta OP já está concluída.','error'); fecharModal('modal-op-detalhe'); await renderProducao(); return; }
+  if(!op.conclusao_lock){ toast('Esta OP não está travada — use o botão normal de conclusão.','error'); return; }
+  const qtd = Number(document.getElementById('op-qtd-finalizar-travada')?.value);
+  if(!qtd || qtd <= 0){ toast('Informe a quantidade produzida','error'); return; }
+  const ok = await confirmCustom(`Finalizar a OP #${op.numero} como CONCLUÍDA com ${qtd} unidade(s)?\n\nIsto NÃO mexe no estoque. Só confirme se as movimentações da OP já estão certas (todos os insumos baixados e o produto pronto lançado).`, 'Finalizar OP');
+  if(!ok) return;
+  opFinalizandoTravada = true;
+  try {
+    const lockOrig = op.conclusao_lock;
+    const res = await db.ref('ordens_producao/'+key).transaction(cur => {
+      if(cur === null) return cur;                                   // servidor devolve o valor real e roda de novo
+      if(cur.status === 'concluida' || !cur.conclusao_lock) return;  // aborta
+      cur.status = 'concluida';
+      cur.qtd_produzida = qtd;
+      cur.ts_conclusao = agoraTs();
+      cur.conclusao_lock = null;
+      cur.finalizada_manual = { por: usuarioLogado?.nome || usuarioLogado?.usuario || '?', ts: agoraTs(),
+        trava_por: lockOrig.por || null, trava_ts: lockOrig.ts || null };
+      return cur;
+    });
+    if(!res.committed || !res.snapshot.exists() || res.snapshot.val().status !== 'concluida'){
+      toast('A OP foi alterada por outro usuário — nada foi feito.','error');
+    } else {
+      toast(`✓ OP #${op.numero} finalizada (estoque não alterado).`,'success');
+    }
+    fecharModal('modal-op-detalhe');
+    await renderProducao();
+  } catch(e){
+    toast('Erro ao finalizar OP: ' + (e?.message||e),'error');
+  } finally {
+    opFinalizandoTravada = false;
+  }
 }
 
 async function concluirOP(key){
