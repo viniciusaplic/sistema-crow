@@ -360,7 +360,7 @@ tbody td{padding:11px 16px;font-size:14px}
            navegador está servindo cache. Atualizado a cada entrega. -->
       <span id="build-stamp" title="Versão publicada — se não bater com a última entrega, o GitHub Pages não publicou ou o navegador está com cache antigo"
             style="font-size:11px;font-weight:600;color:rgba(255,255,255,.85);background:rgba(255,255,255,.12);padding:3px 9px;border-radius:20px;margin:0 4px;white-space:nowrap;cursor:help"
-            onclick="alert('Versão desta build: 07/12/2026 11:20\n\nSe não for a mais recente, force o recarregamento com Ctrl+F5 ou verifique se o deploy do GitHub Pages falhou.')">v 07/12/2026 11:20</span>
+            onclick="alert('Versão desta build: 07/12/2026 14:50\n\nSe não for a mais recente, force o recarregamento com Ctrl+F5 ou verifique se o deploy do GitHub Pages falhou.')">v 07/12/2026 14:50</span>
       <button class="btn-sair" onclick="sair()">Sair</button>
     </div>
   </div>
@@ -709,6 +709,7 @@ tbody td{padding:11px 16px;font-size:14px}
           <button class="btn btn-outline btn-sm" onclick="abrirEtiquetasPorLocalizacao()" title="Escolher várias etiquetas de prateleira e imprimir de uma vez">🏷️ Etiquetas por Localização</button>
           <button class="btn btn-outline btn-sm admin-only" onclick="abrirModalNovoProdutoVendavel()">+ Novo Produto</button>
           <button class="btn btn-primary admin-only" onclick="abrirModalNovoItem()">+ Novo Insumo</button>
+          <button class="btn btn-outline btn-sm admin-only" onclick="abrirVersaoCaixaLote()" title="Cria de uma vez a versão em caixa (código + C) de vários produtos">📦 Criar Versão Caixa (C)</button>
           <button class="btn btn-outline btn-sm admin-only" style="display:none;color:#d97706;border-color:#d97706" onclick="verificarReceitasSemProduto()">🔍 Receitas sem Cadastro</button>
           <button class="btn btn-outline btn-sm admin-only" style="display:none;color:#dc2626;border-color:#dc2626" onclick="verificarProdutosSemNome()">🔍 Produtos Sem Nome (invisíveis)</button>
           <button class="btn btn-outline btn-sm admin-only" style="display:none;color:#7c3aed;border-color:#7c3aed" onclick="verificarInsumosSemFornecedor()">🔍 Insumos Sem Fornecedor</button>
@@ -2428,6 +2429,35 @@ tbody td{padding:11px 16px;font-size:14px}
   <div class="modal" style="max-width:680px">
     <button class="modal-close" onclick="fecharModal('modal-produto-detalhe')">×</button>
     <div id="produto-detalhe-conteudo"></div>
+  </div>
+</div>
+
+<!-- MODAL CRIAR VERSÃO CAIXA (C) EM LOTE -->
+<div class="modal-overlay" id="modal-versao-caixa">
+  <div class="modal" style="max-width:760px">
+    <button class="modal-close" onclick="fecharModal('modal-versao-caixa')">×</button>
+    <div class="modal-title">📦 Criar Versão Caixa (C) em Lote</div>
+    <div style="font-size:12px;color:var(--muted);margin-bottom:10px">
+      Para cada produto marcado, cria o código <strong>+ C</strong> com o nome <strong>+ " EMBALAGEM CAIXA"</strong>, copiando o cadastro e a receita.
+      A receita troca o <strong>saco</strong> pela caixa escolhida abaixo. O item novo nasce <strong>sem preço</strong>, sem estoque, sem endereço, sem EAN e com estoque mínimo zero.
+    </div>
+    <div class="form-row">
+      <div class="form-group"><label>Buscar produtos (nome ou código)</label>
+        <input type="text" id="vc-busca" class="search-input" value="BOCA MOVEL" oninput="renderVersaoCaixaLista()"></div>
+      <div class="form-group"><label>Caixa que entra no lugar do saco</label>
+        <select id="vc-caixa"></select></div>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;margin:6px 0">
+      <button class="btn btn-outline btn-sm" onclick="marcarTodosVersaoCaixa(true)">Marcar todos</button>
+      <button class="btn btn-outline btn-sm" onclick="marcarTodosVersaoCaixa(false)">Desmarcar todos</button>
+      <span id="vc-contagem" style="font-size:12px;color:var(--muted)"></span>
+    </div>
+    <div id="vc-lista" style="max-height:380px;overflow-y:auto;border:1px solid var(--border);border-radius:8px"></div>
+    <div id="vc-resultado" style="margin-top:10px;font-size:13px"></div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px">
+      <button class="btn btn-outline" onclick="fecharModal('modal-versao-caixa')">Fechar</button>
+      <button class="btn btn-primary" id="vc-btn-criar" onclick="criarVersaoCaixaLote()">Criar selecionados</button>
+    </div>
   </div>
 </div>
 
@@ -22241,6 +22271,124 @@ async function salvarFornecedoresDoItem(codigo, tipo, fornecedores){
   } else {
     await db.ref('produtos/'+codigo).update({ fornecedores, fornecedor_padrao: padrao?padrao.nome:'' });
   }
+}
+
+// ══════════════════════════════════════════════
+// ══ VERSÃO CAIXA (C) EM LOTE ══
+// Cria código+C com nome + " EMBALAGEM CAIXA", copiando cadastro e receita (saco → caixa).
+// Usa só o que já está na memória (PRODUTOS_DB/INSUMOS_DB/RECEITAS_DB) e grava tudo
+// num único update() multi-caminho — nenhuma leitura extra no Firebase além das receitas
+// (que só são lidas se ainda não estiverem carregadas).
+// ══════════════════════════════════════════════
+const VC_SUFIXO_NOME = ' EMBALAGEM CAIXA';
+let VC_MARCADOS = new Set();
+function vcNorm(t){ return String(t||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toUpperCase().replace(/\s+/g,' ').trim(); }
+function vcEhSaco(ri){
+  const ins = INSUMOS_DB.find(i=>i.codigo===ri.codigo);
+  return ins?.categoria === 'Embalagens' && /\bSACO|SAQUINHO/.test(vcNorm(ins.nome||ri.nome));
+}
+async function abrirVersaoCaixaLote(){
+  if(!temPermissaoEditar('produtos')){ toast('Acesso restrito — sem permissão de edição nesta área','error'); return; }
+  if(!PRODUTOS_DB.length) await carregarProdutosFirebase();
+  if(!Object.keys(RECEITAS_DB).length) await carregarReceitasFirebase();
+  const caixas = INSUMOS_DB.filter(i=>i.categoria==='Embalagens' && !i.inativo)
+    .sort((a,b)=>{ const ca=/CAIXA|CX/.test(vcNorm(a.nome))?0:1, cb=/CAIXA|CX/.test(vcNorm(b.nome))?0:1; return ca-cb || String(a.nome).localeCompare(String(b.nome)); });
+  document.getElementById('vc-caixa').innerHTML = '<option value="">— escolha a caixa —</option>' +
+    caixas.map(i=>`<option value="${esc(i.codigo)}">${esc(i.codigo)} – ${esc(i.nome)}</option>`).join('');
+  document.getElementById('vc-resultado').innerHTML = '';
+  VC_MARCADOS = new Set();
+  renderVersaoCaixaLista(true);
+  abrirModal('modal-versao-caixa');
+}
+function vcCandidatos(){
+  const termo = vcNorm(document.getElementById('vc-busca').value);
+  if(!termo) return [];
+  return PRODUTOS_DB.filter(p => !p._temp && !p.inativo && p.codigo && !/C$/.test(p.codigo)
+      && !vcNorm(p.nome).includes(vcNorm(VC_SUFIXO_NOME))
+      && (vcNorm(p.nome).includes(termo) || vcNorm(p.codigo).includes(termo)))
+    .sort((a,b)=>String(a.codigo).localeCompare(String(b.codigo),'pt-BR',{numeric:true}));
+}
+function renderVersaoCaixaLista(marcarTodos){
+  const lista = vcCandidatos();
+  if(marcarTodos) lista.forEach(p=>{ if(!PRODUTOS_DB.some(x=>x.codigo===p.codigo+'C')) VC_MARCADOS.add(p.codigo); });
+  const html = lista.map(p=>{
+    const novo = p.codigo+'C';
+    const jaExiste = PRODUTOS_DB.some(x=>x.codigo===novo) || INSUMOS_DB.some(i=>i.codigo===novo);
+    const rec = RECEITAS_DB[p.codigo];
+    const temSaco = rec?.itens?.some(vcEhSaco);
+    const info = jaExiste ? '<span style="color:var(--muted)">já existe — pula</span>'
+      : !rec?.itens?.length ? '<span style="color:#d97706">sem receita</span>'
+      : temSaco ? '<span style="color:var(--success)">receita com saco ✓</span>'
+      : '<span style="color:#d97706">receita sem saco — a caixa será adicionada</span>';
+    return `<label style="display:grid;grid-template-columns:24px 90px 1fr auto;gap:8px;align-items:center;padding:6px 10px;border-bottom:1px solid var(--border);font-size:13px;${jaExiste?'opacity:.55':''}">
+      <input type="checkbox" ${jaExiste?'disabled':''} ${VC_MARCADOS.has(p.codigo)&&!jaExiste?'checked':''} onchange="toggleVersaoCaixa('${esc(p.codigo)}',this.checked)">
+      <strong>${esc(p.codigo)} → ${esc(novo)}</strong><span>${esc(p.nome)}</span><span style="font-size:11px">${info}</span></label>`;
+  }).join('');
+  document.getElementById('vc-lista').innerHTML = html || '<div style="padding:14px;color:var(--muted)">Nenhum produto encontrado.</div>';
+  atualizarContagemVersaoCaixa();
+}
+function toggleVersaoCaixa(cod, on){ on ? VC_MARCADOS.add(cod) : VC_MARCADOS.delete(cod); atualizarContagemVersaoCaixa(); }
+function marcarTodosVersaoCaixa(on){
+  vcCandidatos().forEach(p=>{ if(PRODUTOS_DB.some(x=>x.codigo===p.codigo+'C')) return; on ? VC_MARCADOS.add(p.codigo) : VC_MARCADOS.delete(p.codigo); });
+  renderVersaoCaixaLista();
+}
+function atualizarContagemVersaoCaixa(){
+  const visiveis = new Set(vcCandidatos().map(p=>p.codigo));
+  const n = [...VC_MARCADOS].filter(c=>visiveis.has(c)).length;
+  document.getElementById('vc-contagem').textContent = `${n} selecionado(s)`;
+}
+async function criarVersaoCaixaLote(){
+  if(!temPermissaoEditar('produtos')){ toast('Acesso restrito — sem permissão de edição nesta área','error'); return; }
+  const codCaixa = document.getElementById('vc-caixa').value;
+  const caixa = INSUMOS_DB.find(i=>i.codigo===codCaixa);
+  if(!caixa){ toast('Escolha a caixa que entra no lugar do saco','error'); return; }
+  const visiveis = new Set(vcCandidatos().map(p=>p.codigo));
+  const origens = [...VC_MARCADOS].filter(c=>visiveis.has(c)).map(c=>PRODUTOS_DB.find(p=>p.codigo===c)).filter(Boolean);
+  if(!origens.length){ toast('Nenhum produto selecionado','error'); return; }
+  if(!confirm(`Criar ${origens.length} produto(s) na versão caixa (código + C)?\n\nCaixa: ${caixa.codigo} – ${caixa.nome}\nOs itens novos nascem sem preço — lembre de colocar o preço depois.`)) return;
+
+  const btn = document.getElementById('vc-btn-criar'); btn.disabled = true;
+  const updates = {}, criados = [], pulados = [], semSaco = [], semReceita = [];
+  const nomesExistentes = new Set(PRODUTOS_DB.map(p=>vcNorm(p.nome)));
+  const tsAgora = agoraTs();
+  for(const original of origens){
+    const novoCod = original.codigo+'C';
+    const novoNome = String(original.nome||'').trim() + VC_SUFIXO_NOME;
+    if(PRODUTOS_DB.some(x=>x.codigo===novoCod) || INSUMOS_DB.some(i=>i.codigo===novoCod)){ pulados.push(`${novoCod} (código já existe)`); continue; }
+    if(nomesExistentes.has(vcNorm(novoNome))){ pulados.push(`${novoCod} (nome já existe)`); continue; }
+    const clone = { ...original, codigo: novoCod, nome: novoNome, quantidade: 0, preco_venda: 0, preco_minimo: 0, estoque_minimo: 0,
+      fornecedores: original.fornecedores ? JSON.parse(JSON.stringify(original.fornecedores)) : [], ts_cadastro: tsAgora };
+    ['gtin','reservado','localizacao','_temp','_titulo_novo','_tipo','key'].forEach(k=>delete clone[k]);
+    updates['produtos/'+novoCod] = clone;
+    nomesExistentes.add(vcNorm(novoNome));
+
+    const rec = RECEITAS_DB[original.codigo];
+    if(rec?.itens?.length){
+      let trocou = false;
+      const itens = rec.itens.map(ri=>{
+        if(vcEhSaco(ri)){ trocou = true; return { codigo: caixa.codigo, nome: caixa.nome, qtd: Number(ri.qtd)||1 }; }
+        return { ...ri };
+      });
+      if(!trocou){ itens.push({ codigo: caixa.codigo, nome: caixa.nome, qtd: 1 }); semSaco.push(novoCod); }
+      updates['receitas/'+novoCod] = { produto_codigo: novoCod, produto_nome: novoNome, itens };
+    } else semReceita.push(novoCod);
+    criados.push(clone);
+  }
+  try {
+    if(Object.keys(updates).length) await db.ref().update(updates);
+    criados.forEach(c=>{ PRODUTOS_DB.push(c); const r = updates['receitas/'+c.codigo]; if(r) RECEITAS_DB[c.codigo] = r; });
+    let html = `<span style="color:var(--success)">✓ ${criados.length} produto(s) criado(s) na versão caixa — coloque o preço de venda de cada um.</span>`;
+    if(semSaco.length) html += `<br><span style="color:#d97706">⚠️ Receita sem saco (a caixa foi ADICIONADA, confira): ${semSaco.join(', ')}</span>`;
+    if(semReceita.length) html += `<br><span style="color:#d97706">⚠️ Sem receita (nada copiado): ${semReceita.join(', ')}</span>`;
+    if(pulados.length) html += `<br><span style="color:var(--muted)">Pulados: ${pulados.join(', ')}</span>`;
+    document.getElementById('vc-resultado').innerHTML = html;
+    VC_MARCADOS = new Set();
+    renderVersaoCaixaLista();
+    renderProdutos();
+    toast(`✓ ${criados.length} produto(s) criado(s) na versão caixa`,'success');
+  } catch(err){
+    document.getElementById('vc-resultado').innerHTML = `<span style="color:#dc2626">Erro: ${esc(err.message)} — nada foi gravado.</span>`;
+  } finally { btn.disabled = false; }
 }
 
 async function clonarItem(codigoOrigem, tipo){
