@@ -360,7 +360,7 @@ tbody td{padding:11px 16px;font-size:14px}
            navegador está servindo cache. Atualizado a cada entrega. -->
       <span id="build-stamp" title="Versão publicada — se não bater com a última entrega, o GitHub Pages não publicou ou o navegador está com cache antigo"
             style="font-size:11px;font-weight:600;color:rgba(255,255,255,.85);background:rgba(255,255,255,.12);padding:3px 9px;border-radius:20px;margin:0 4px;white-space:nowrap;cursor:help"
-            onclick="alert('Versão desta build: 04/12/2026 15:20\n\nSe não for a mais recente, force o recarregamento com Ctrl+F5 ou verifique se o deploy do GitHub Pages falhou.')">v 04/12/2026 15:20</span>
+            onclick="alert('Versão desta build: 04/12/2026 15:20\n\nSe não for a mais recente, force o recarregamento com Ctrl+F5 ou verifique se o deploy do GitHub Pages falhou.')">v 07/12/2026 09:10</span>
       <button class="btn-sair" onclick="sair()">Sair</button>
     </div>
   </div>
@@ -3128,6 +3128,16 @@ tbody td{padding:11px 16px;font-size:14px}
     <div class="form-row frete-so-envio">
       <label class="coleta-radio" style="font-size:14px"><input type="checkbox" id="frete-cte" style="width:18px;height:18px"> CT-e recebido</label>
       <label class="coleta-radio" style="font-size:14px"><input type="checkbox" id="frete-boleto" style="width:18px;height:18px"> Boleto recebido</label>
+    </div>
+    <div class="frete-so-envio" id="frete-dacte-box" style="border:1px solid #fecaca;background:#fff7f7;border-radius:10px;padding:10px 12px;margin-bottom:12px">
+      <label class="coleta-radio" style="font-size:14px;font-weight:600;color:#b91c1c"><input type="checkbox" id="frete-dacte-div" style="width:18px;height:18px;accent-color:#dc2626" onchange="aoMudarDacteFrete()"> ⚠️ Divergência DACTE <span style="font-weight:400;color:var(--muted);font-size:12px">— valor do CT-e da transportadora diferente do frete informado no sistema</span></label>
+      <div id="frete-dacte-campos" style="display:none;margin-top:8px">
+        <div class="form-row triple" style="margin-bottom:0">
+          <div class="form-group"><label>Valor cobrado no DACTE (R$)</label><input type="text" id="frete-dacte-valor" inputmode="decimal" oninput="atualizarDifDacteFrete()"><div id="frete-dacte-dif" style="font-size:12px;margin-top:3px"></div></div>
+          <div class="form-group" style="grid-column:span 2"><label>O que aconteceu</label><input type="text" id="frete-dacte-obs" autocomplete="off" placeholder="ex.: cobrou peso maior, cobrou taxa de reentrega, aguardando nova cobrança…"></div>
+        </div>
+        <label class="coleta-radio" style="font-size:14px;margin-top:6px"><input type="checkbox" id="frete-dacte-resolvida" style="width:18px;height:18px"> Divergência resolvida</label>
+      </div>
     </div>
     <div class="form-row single">
       <div class="form-group"><label>Observação</label><input type="text" id="frete-obs" autocomplete="off" placeholder="ex.: reentrega, cobrou a mais, frete isento…"></div>
@@ -18472,6 +18482,22 @@ const FRETES_MES_INICIAL = '2025-01';   // a planilha antiga começa em out/2025
 let freteEmGravacao = false;
 let FRETES_PLANILHA_WB = null;
 let FRETE_EDIT_EXTRA = {};      // coleta_id/origem do registro aberto no modal
+let FRETES_DACTE_IDX = null;    // fretes_dacte_div: id -> { mes, aberta } (nó pequeno, 1x por sessão)
+async function carregarIndiceDacte(forcar){
+  if(FRETES_DACTE_IDX && !forcar) return FRETES_DACTE_IDX;
+  const snap = await db.ref('fretes_dacte_div').once('value');
+  FRETES_DACTE_IDX = snap.val() || {};
+  return FRETES_DACTE_IDX;
+}
+// Filtro "Divergência DACTE": vale para todos os meses — lê só os meses que têm divergência
+async function carregarMesesDacte(){
+  const idx = await carregarIndiceDacte(false);
+  const meses = Array.from(new Set(Object.values(idx).map(x => x && x.mes).filter(Boolean)));
+  await Promise.all(meses.map(m => carregarMesFretes(m, false)));
+}
+function fretesComDacte(){
+  return Object.values(FRETES_CACHE).flat().filter(f => !f.dispensado && f.tipo !== 'reverso' && f.dacte_divergencia);
+}
 
 async function carregarMesFretes(mes, forcar){
   if(FRETES_CACHE[mes] && !forcar) return FRETES_CACHE[mes];
@@ -18538,6 +18564,8 @@ async function renderFretes(forcar){
       FRETES_COLETAS = Object.keys(v).map(id => ({ id, ...v[id] }));
     }
     await carregarFaturadosParaFrete(forcar);
+    await carregarIndiceDacte(forcar).catch(()=>{ FRETES_DACTE_IDX = FRETES_DACTE_IDX || {}; });
+    if(document.getElementById('fretes-f-situacao')?.value === 'dacte') await carregarMesesDacte().catch(()=>{});
     await carregarTransportadoras().catch(()=>{});
   } catch(e){ toast('Erro ao carregar fretes: '+e.message,'error'); return; }
   renderFretesCards();
@@ -18570,10 +18598,12 @@ function renderFretesCards(){
   const atrasadas = recentes.filter(freteAtrasado).length;
   const docs = doPeriodo.filter(f => Number(f.valor_frete) > 0 && (!f.cte_recebido || !f.boleto_recebido)).length;
   const reversos = recentes.filter(f => f.tipo === 'reverso' && f.status === 'aguardando').length;
+  const dacteAbertasQtd = Object.values(FRETES_DACTE_IDX || {}).filter(x => x && x.aberta).length;
   el.innerHTML = `
     <div class="dash-card"><div class="dash-card-label">Fretes ${esc(nomePeriodoFretes())}</div><div class="dash-card-value">${fmtMoeda(totFrete)}</div><div style="font-size:12px;color:var(--muted);margin-top:4px">${doPeriodo.length} envio(s)${usuarioLogado?.admin && totNF ? ' · '+(totFrete/totNF*100).toLocaleString('pt-BR',{maximumFractionDigits:2})+'% do valor dos pedidos' : ''}</div></div>
     <div class="dash-card" style="cursor:pointer" onclick="filtrarFretesSituacao('envios','atrasado')"><div class="dash-card-label">Entregas atrasadas</div><div class="dash-card-value ${atrasadas?'accent':''}">${atrasadas}</div><div style="font-size:12px;color:var(--muted);margin-top:4px">previsão vencida, últimos 3 meses</div></div>
     <div class="dash-card" style="cursor:pointer" onclick="filtrarFretesSituacao('envios','docs')"><div class="dash-card-label">CT-e / boleto pendente</div><div class="dash-card-value" style="color:#b45309">${docs}</div><div style="font-size:12px;color:var(--muted);margin-top:4px">${esc(nomePeriodoFretes())}</div></div>
+    <div class="dash-card" style="cursor:pointer" onclick="filtrarFretesSituacao('envios','dacte')"><div class="dash-card-label">Divergência DACTE</div><div class="dash-card-value" style="color:${dacteAbertasQtd?'#b91c1c':'inherit'}">${dacteAbertasQtd}</div><div style="font-size:12px;color:var(--muted);margin-top:4px">em aberto, todos os meses</div></div>
     <div class="dash-card" style="cursor:pointer" onclick="filtrarFretesSituacao('reversos','aberto')"><div class="dash-card-label">Reversos aguardando postagem</div><div class="dash-card-value">${reversos}</div><div style="font-size:12px;color:var(--muted);margin-top:4px">últimos 3 meses</div></div>`;
 }
 function filtrarFretesSituacao(subaba, sit){
@@ -18586,7 +18616,13 @@ function filtrarFretesSituacao(subaba, sit){
   const s = document.getElementById('fretes-f-situacao'); if(s) s.value = sit;
   filtrarFretes();
 }
-function filtrarFretes(){ FRETES_PAGINA = 1; renderTabelaFretes(); }
+async function filtrarFretes(){
+  FRETES_PAGINA = 1;
+  if(FRETE_SUBABA === 'envios' && document.getElementById('fretes-f-situacao')?.value === 'dacte'){
+    try { await carregarMesesDacte(); } catch(e){ toast('Erro ao buscar divergências: '+e.message,'error'); }
+  }
+  renderTabelaFretes();
+}
 function limparFiltrosFretes(){
   ['fretes-f-cliente','fretes-f-numero','fretes-f-transp','fretes-f-situacao'].forEach(id => { const e = document.getElementById(id); if(e) e.value = ''; });
   if(FRETES_MES !== mesDeFrete(hojeISO())){ FRETES_MES = mesDeFrete(hojeISO()); FRETES_PAGINA = 1; renderFretes(false); return; }
@@ -18846,7 +18882,7 @@ function trocarSubabaFretes(sub, manterPagina){
   if(sit){
     const atual = sit.value;
     sit.innerHTML = env
-      ? '<option value="">Todas</option><option value="aberto">Em aberto</option><option value="atrasado">Atrasadas</option><option value="docs">CT-e ou boleto pendente</option><option value="final">Finalizadas</option>'
+      ? '<option value="">Todas</option><option value="aberto">Em aberto</option><option value="atrasado">Atrasadas</option><option value="docs">CT-e ou boleto pendente</option><option value="dacte">⚠️ Divergência DACTE</option><option value="final">Finalizadas</option>'
       : '<option value="">Todas</option><option value="aberto">Aguardando postagem</option><option value="postado">Postados / a caminho</option><option value="final">Finalizados</option>';
     if([...sit.options].some(o => o.value === atual)) sit.value = atual;
   }
@@ -18859,7 +18895,9 @@ function listaFiltradaFretes(){
   const fCli = normTxtFrete(document.getElementById('fretes-f-cliente')?.value || '');
   const fNum = String(document.getElementById('fretes-f-numero')?.value || '').trim().toLowerCase().replace(/[^0-9a-z]/g,'');
   const fT = env ? (document.getElementById('fretes-f-transp')?.value || '') : '';
-  return fretesDoPeriodo().filter(f => {
+  // Divergência DACTE ignora o mês: mostra todas (em aberto primeiro)
+  const base = (env && sit === 'dacte') ? fretesComDacte() : fretesDoPeriodo();
+  return base.filter(f => {
     if(env !== (f.tipo !== 'reverso')) return false;
     if(fT && f.transportadora !== fT) return false;
     if(fCli && !normTxtFrete(f.cliente_nome).includes(fCli)) return false;
@@ -18872,8 +18910,9 @@ function listaFiltradaFretes(){
     if(sit === 'docs' && !(Number(f.valor_frete) > 0 && (!f.cte_recebido || !f.boleto_recebido))) return false;
     if(sit === 'final' && !FRETE_STATUS_FINAIS.includes(f.status)) return false;
     if(sit === 'postado' && f.status !== 'postado') return false;
+    if(sit === 'dacte' && !f.dacte_divergencia) return false;
     return true;
-  }).sort((a,b) => String(b.data).localeCompare(String(a.data)) || String(b.nf_numero).localeCompare(String(a.nf_numero), 'pt-BR', {numeric:true}));
+  }).sort((a,b) => (sit === 'dacte' ? (dacteAberta(b) - dacteAberta(a)) : 0) || String(b.data).localeCompare(String(a.data)) || String(b.nf_numero).localeCompare(String(a.nf_numero), 'pt-BR', {numeric:true}));
 }
 
 function renderTabelaFretes(){
@@ -18886,7 +18925,10 @@ function renderTabelaFretes(){
   renderPaginacao('fretes-pag', todos.length, FRETES_PAGINA, n=>{ FRETES_PAGINA=n; renderTabelaFretes(); });
   const env = FRETE_SUBABA === 'envios';
   if(!lista.length){
-    el.innerHTML = `<div class="fr-vazio">Nenhum ${env?'frete':'reverso'} encontrado ${esc(nomePeriodoFretes())} com esses filtros.</div>`;
+    const sitV = document.getElementById('fretes-f-situacao')?.value || '';
+    el.innerHTML = env && sitV === 'dacte'
+      ? `<div class="fr-vazio">Nenhum frete com divergência DACTE${document.getElementById('fretes-f-cliente')?.value || document.getElementById('fretes-f-numero')?.value || document.getElementById('fretes-f-transp')?.value ? ' com esses filtros' : ''}.</div>`
+      : `<div class="fr-vazio">Nenhum ${env?'frete':'reverso'} encontrado ${esc(nomePeriodoFretes())} com esses filtros.</div>`;
     return;
   }
   let resumo = '';
@@ -18896,6 +18938,11 @@ function renderTabelaFretes(){
     const totFr = todos.reduce((s,f) => s + (Number(f.valor_frete)||0), 0);
     resumo = `<div class="fr-resumo"><span><strong>${todos.length}</strong> envio(s)</span><span>Frete: <strong>${fmtMoeda(totFr)}</strong></span>
       ${usuarioLogado?.admin ? `<span>Pedidos: <strong>${fmtMoeda(totNF)}</strong></span>${totNF ? `<span>Média: <strong>${(totFr/totNF*100).toLocaleString('pt-BR',{maximumFractionDigits:2})}%</strong></span>` : ''}` : ''}</div>`;
+    if((document.getElementById('fretes-f-situacao')?.value || '') === 'dacte'){
+      const abertas = todos.filter(dacteAberta);
+      const difAb = abertas.reduce((s,f) => s + (difDacteFrete(f)||0), 0);
+      resumo = `<div class="fr-resumo"><span style="color:#b91c1c">⚠️ Divergência DACTE — todos os meses</span><span><strong>${abertas.length}</strong> em aberto</span><span><strong>${todos.length - abertas.length}</strong> resolvida(s)</span><span>Diferença em aberto: <strong style="color:${difAb>0?'#b91c1c':'inherit'}">${fmtMoeda(difAb)}</strong></span></div>`;
+    }
   } else {
     resumo = `<div class="fr-resumo"><span><strong>${todos.length}</strong> reverso(s)</span></div>`;
   }
@@ -18930,7 +18977,7 @@ function linhaEnvioFrete(f){
       <div class="fr-c-cli"><strong>${esc(f.cliente_nome)}</strong><span>${esc(f.transportadora)}${f.cliente_cidade?' · '+esc(f.cliente_cidade)+(f.cliente_uf?'/'+esc(f.cliente_uf):''):''}</span></div>
       <div class="fr-c-fr"><strong>${fmtMoeda(f.valor_frete)}</strong><span>${pctTxt} do pedido</span></div>
       <div class="fr-c-prev" style="${atras?'color:#b91c1c;font-weight:700':''}">${f.previsao ? 'Prev. '+fmtData(f.previsao) : 'Sem previsão'}${atras?' ⚠️':''}</div>
-      <div class="fr-c-st">${badgeStatusFrete('envio', f.status)}${docPend?'<span class="badge" style="background:#fef3c7;color:#92400e;font-size:10px">CT-e/boleto</span>':''}</div>
+      <div class="fr-c-st">${badgeStatusFrete('envio', f.status)}${docPend?'<span class="badge" style="background:#fef3c7;color:#92400e;font-size:10px">CT-e/boleto</span>':''}${f.dacte_divergencia ? (f.dacte_resolvida ? '<span class="badge" style="background:#e2e8f0;color:#475569;font-size:10px">DACTE resolvida</span>' : '<span class="badge" style="background:#fee2e2;color:#b91c1c;font-size:10px">⚠️ Divergência DACTE</span>') : ''}</div>
       <div class="fr-seta">▾</div>
     </div>
     <div class="fr-det">
@@ -18953,9 +19000,16 @@ function linhaEnvioFrete(f){
         ${campoFrete('Lançado por', esc(f.criado_por)+(f.criado_em?' · '+fmtData(f.criado_em):''))}
       </div>
       ${f.obs ? `<div class="fr-obs">📝 ${esc(f.obs)}</div>` : ''}
+      ${f.dacte_divergencia ? (() => { const d = difDacteFrete(f); return `<div style="margin-top:10px;padding:8px 10px;border-radius:6px;font-size:13px;${f.dacte_resolvida?'background:#f1f5f9;border-left:3px solid #94a3b8':'background:#fef2f2;border-left:3px solid #dc2626'}">
+        <strong style="color:${f.dacte_resolvida?'#475569':'#b91c1c'}">⚠️ Divergência DACTE${f.dacte_resolvida?' — resolvida':''}</strong><br>
+        Frete informado: <strong>${fmtMoeda(f.valor_frete)}</strong> · Cobrado no DACTE: <strong>${f.dacte_valor != null && f.dacte_valor !== '' ? fmtMoeda(f.dacte_valor) : '—'}</strong>${d ? ` · Diferença: <strong style="color:${d>0?'#b91c1c':'#1e40af'}">${d>0?'+':'−'}${fmtMoeda(Math.abs(d))}</strong>` : ''}
+        ${f.dacte_obs ? `<br>${esc(f.dacte_obs)}` : ''}
+        <br><span style="font-size:12px;color:var(--muted)">Marcado por ${esc(f.dacte_marcado_por||'—')}${f.dacte_marcado_em?' em '+fmtData(f.dacte_marcado_em):''}${f.dacte_resolvida && f.dacte_resolvida_por ? ' · resolvida por '+esc(f.dacte_resolvida_por)+(f.dacte_resolvida_em?' em '+fmtData(f.dacte_resolvida_em):'') : ''}</span>
+      </div>`; })() : ''}
       <div class="fr-acoes">
         ${temFrete ? docBtn('cte_recebido','CT-e') + docBtn('boleto_recebido','Boleto') : ''}
         ${pode && !FRETE_STATUS_FINAIS.includes(f.status) ? `<button class="btn btn-success btn-sm" onclick="marcarEntregueFrete('${f.mes}','${f.id}')">✓ Entregue hoje</button>` : ''}
+        ${pode && !f.dacte_divergencia ? `<button class="btn btn-outline btn-sm" style="color:#b91c1c;border-color:#fca5a5" onclick="abrirDivergenciaDacte('${k}')">⚠️ Divergência DACTE</button>` : ''}
         ${pode ? `<button class="btn btn-primary btn-sm" onclick="abrirModalFrete('${k}')">✏️ Editar</button>` : ''}
       </div>
     </div>
@@ -19092,6 +19146,11 @@ async function abrirModalFrete(ref, tipo, prefill){
   setFrete('frete-motivo', f.motivo || 'Garantia');
   document.getElementById('frete-cte').checked = !!f.cte_recebido;
   document.getElementById('frete-boleto').checked = !!f.boleto_recebido;
+  document.getElementById('frete-dacte-div').checked = !!f.dacte_divergencia;
+  setFrete('frete-dacte-valor', f.dacte_valor !== '' && f.dacte_valor != null ? Number(f.dacte_valor).toFixed(2) : '');
+  setFrete('frete-dacte-obs', f.dacte_obs);
+  document.getElementById('frete-dacte-resolvida').checked = !!f.dacte_resolvida;
+  aoMudarDacteFrete();
   document.getElementById('frete-agile-regiao').value = AGILE_CIDADES[normTxtFrete(f.cliente_cidade)] ? 'interior' : 'bh';
   FRETE_PEDIDO_VINC = f.pedido_id ? { id: f.pedido_id, numero: f.pedido_numero || '' } : null;
   FRETE_EDIT_EXTRA = { coleta_id: f.coleta_id || '', origem: f.origem || 'manual', status: f.status };
@@ -19166,6 +19225,7 @@ function atualizarCalculoFrete(){
   const vNF = parseBR(valFrete('frete-valor-nf'));
   const vFr = parseBR(valFrete('frete-valor-frete'));
   const pctEl = document.getElementById('frete-pct');
+  atualizarDifDacteFrete();
   if(pctEl) pctEl.textContent = vNF > 0 && vFr > 0 ? (vFr/vNF*100).toLocaleString('pt-BR',{maximumFractionDigits:2})+'% do valor do pedido' : '';
   const box = document.getElementById('frete-agile-box');
   if(!box) return;
@@ -19193,6 +19253,33 @@ function usarSugestaoAgile(){
   }
   atualizarCalculoFrete();
 }
+// ── Divergência DACTE ──
+function aoMudarDacteFrete(){
+  const on = document.getElementById('frete-dacte-div')?.checked;
+  const c = document.getElementById('frete-dacte-campos'); if(c) c.style.display = on ? '' : 'none';
+  atualizarDifDacteFrete();
+}
+function atualizarDifDacteFrete(){
+  const el = document.getElementById('frete-dacte-dif'); if(!el) return;
+  const txt = String(valFrete('frete-dacte-valor')).trim();
+  if(!txt){ el.textContent = ''; return; }
+  const dif = Math.round((parseBR(txt) - parseBR(valFrete('frete-valor-frete')))*100)/100;
+  el.textContent = dif === 0 ? 'Igual ao frete informado' : (dif > 0 ? 'Cobrou ' + fmtMoeda(dif) + ' a mais' : 'Cobrou ' + fmtMoeda(-dif) + ' a menos');
+  el.style.color = dif > 0 ? '#b91c1c' : (dif < 0 ? '#1e40af' : 'var(--muted)');
+}
+// Abre o frete já com a divergência marcada (atalho da linha)
+async function abrirDivergenciaDacte(ref){
+  await abrirModalFrete(ref);
+  const cb = document.getElementById('frete-dacte-div'); if(!cb) return;
+  if(!cb.checked){ cb.checked = true; aoMudarDacteFrete(); }
+  setTimeout(() => { document.getElementById('frete-dacte-box')?.scrollIntoView({block:'center'}); document.getElementById('frete-dacte-valor')?.focus(); }, 80);
+}
+function difDacteFrete(f){
+  if(f.dacte_valor === '' || f.dacte_valor == null) return null;
+  return Math.round(((Number(f.dacte_valor)||0) - (Number(f.valor_frete)||0))*100)/100;
+}
+function dacteAberta(f){ return !!f.dacte_divergencia && !f.dacte_resolvida; }
+
 function aoMudarStatusFrete(){
   const st = valFrete('frete-status');
   if((st === 'entregue' || st === 'recebido') && !valFrete('frete-data-entrega')) setFrete('frete-data-entrega', hojeISO());
@@ -19261,6 +19348,20 @@ async function salvarFrete(){
     rec.peso_kg = peso > 0 ? peso : null;
     rec.cte_recebido = document.getElementById('frete-cte').checked;
     rec.boleto_recebido = document.getElementById('frete-boleto').checked;
+    rec.dacte_divergencia = document.getElementById('frete-dacte-div').checked;
+    if(rec.dacte_divergencia){
+      const dv = String(valFrete('frete-dacte-valor')).trim();
+      rec.dacte_valor = dv ? Math.round(parseBR(dv)*100)/100 : null;
+      rec.dacte_obs = String(valFrete('frete-dacte-obs')).trim();
+      rec.dacte_resolvida = document.getElementById('frete-dacte-resolvida').checked;
+      const o = FRETE_EDIT?.original || {};
+      rec.dacte_marcado_por = o.dacte_divergencia ? (o.dacte_marcado_por || '') : (usuarioLogado?.nome || '');
+      rec.dacte_marcado_em = o.dacte_divergencia ? (o.dacte_marcado_em || agoraIso) : agoraIso;
+      if(rec.dacte_resolvida){
+        rec.dacte_resolvida_por = o.dacte_resolvida ? (o.dacte_resolvida_por || '') : (usuarioLogado?.nome || '');
+        rec.dacte_resolvida_em = o.dacte_resolvida ? (o.dacte_resolvida_em || agoraIso) : agoraIso;
+      }
+    }
   }
   rec.criado_por = FRETE_EDIT?.original?.criado_por || usuarioLogado?.nome || '';
   rec.criado_em = FRETE_EDIT?.original?.criado_em || agoraIso;
@@ -19292,7 +19393,14 @@ async function salvarFrete(){
       else { avisoPedido = ' (o pedido vinculado não existe mais — vínculo removido)'; rec.pedido_id = ''; }
     }
     updates['fretes/'+mes+'/'+id] = rec;
+    // Índice pequeno das divergências DACTE (o filtro acha todas sem ler todos os meses)
+    if(rec.dacte_divergencia) updates['fretes_dacte_div/'+id] = { mes, aberta: !rec.dacte_resolvida };
+    else if(FRETE_EDIT?.original?.dacte_divergencia) updates['fretes_dacte_div/'+id] = null;
     await db.ref().update(updates);
+    if(FRETES_DACTE_IDX){
+      if(rec.dacte_divergencia) FRETES_DACTE_IDX[id] = { mes, aberta: !rec.dacte_resolvida };
+      else delete FRETES_DACTE_IDX[id];
+    }
 
     // Histórico do pedido (sem valores de frete)
     if(!rev){
@@ -19336,6 +19444,7 @@ async function excluirFrete(){
   if(!await confirmCustom(`Excluir ${f.tipo==='reverso'?'o reverso '+esc(f.codigo_autorizacao||''):'o frete da NF '+esc(f.nf_numero||'—')} de ${esc(f.cliente_nome||'')}?\n\nNão dá para desfazer.`, 'Excluir')) return;
   try {
     const updates = { ['fretes/'+FRETE_EDIT.mes+'/'+FRETE_EDIT.id]: null };
+    if(f.dacte_divergencia){ updates['fretes_dacte_div/'+FRETE_EDIT.id] = null; if(FRETES_DACTE_IDX) delete FRETES_DACTE_IDX[FRETE_EDIT.id]; }
     if(f.pedido_id && await pedidoExisteFrete(f.pedido_id)) updates['pedidos/'+f.pedido_id+'/entrega'] = null;
     await db.ref().update(updates);
     if(f.pedido_id) registrarEventoHistorico(f.pedido_id, f.tipo==='reverso'
