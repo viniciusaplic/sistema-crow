@@ -360,7 +360,7 @@ tbody td{padding:11px 16px;font-size:14px}
            navegador está servindo cache. Atualizado a cada entrega. -->
       <span id="build-stamp" title="Versão publicada — se não bater com a última entrega, o GitHub Pages não publicou ou o navegador está com cache antigo"
             style="font-size:11px;font-weight:600;color:rgba(255,255,255,.85);background:rgba(255,255,255,.12);padding:3px 9px;border-radius:20px;margin:0 4px;white-space:nowrap;cursor:help"
-            onclick="alert('Versão desta build: 07/12/2026 14:50\n\nSe não for a mais recente, force o recarregamento com Ctrl+F5 ou verifique se o deploy do GitHub Pages falhou.')">v 09/12/2026 13:19</span>
+            onclick="alert('Versão desta build: 09/12/2026 13:39\n\nSe não for a mais recente, force o recarregamento com Ctrl+F5 ou verifique se o deploy do GitHub Pages falhou.')">v 09/12/2026 13:39</span>
       <button class="btn-sair" onclick="sair()">Sair</button>
     </div>
   </div>
@@ -395,6 +395,7 @@ tbody td{padding:11px 16px;font-size:14px}
         <div class="nav-tab" data-tab="recebimento" onclick="showTab('recebimento',this)">📥 Recebimento</div>
         <div class="nav-tab" data-tab="fretes" onclick="showTab('fretes',this)">🚚 Fretes e Entregas</div>
         <div class="nav-tab" data-tab="producao" onclick="showTab('producao',this)">🏭 Ordens de Produção</div>
+        <div class="nav-tab" data-tab="plano_producao" onclick="showTab('plano_producao',this)">📋 Plano de Produção</div>
         <div class="nav-tab" data-tab="garantias" onclick="showTab('garantias',this)">🛡️ Garantias</div>
         <div class="nav-tab" data-tab="manutencao" onclick="showTab('manutencao',this)">🔧 Manutenção</div>
       </div>
@@ -1916,6 +1917,46 @@ tbody td{padding:11px 16px;font-size:14px}
       <div class="pagination" id="producao-pag"></div>
     </div>
 
+    <div id="tab-plano_producao" style="display:none">
+      <style>
+        #tab-plano_producao .pp-sec-tit{font-size:15px;font-weight:700;margin:18px 0 8px}
+        #tab-plano_producao .pp-aviso{background:#fffbeb;border-left:3px solid #f59e0b;padding:8px 12px;border-radius:0 6px 6px 0;font-size:13px;margin-bottom:8px;color:#92400e}
+        .pp-badge{display:inline-block;font-size:11px;font-weight:600;padding:2px 7px;border-radius:10px;margin:2px 0;white-space:nowrap}
+        .pp-cod{font-weight:700;font-size:15px}
+        #tab-plano_producao .pp-linha{display:flex;align-items:center;gap:6px 14px;flex-wrap:wrap;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:10px 14px;margin-bottom:6px}
+        #tab-plano_producao .pp-ord{flex:0 0 34px;font-weight:700;color:var(--muted)}
+        #tab-plano_producao .pp-prod{flex:1 1 240px;min-width:0}
+        #tab-plano_producao .pp-qtd{flex:0 0 120px;text-align:right;white-space:nowrap}
+        #tab-plano_producao .pp-dest{flex:1 1 280px;min-width:0;font-size:13px}
+        #tab-plano_producao .pp-dia{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:8px 12px;margin-bottom:6px}
+        #tab-plano_producao .pp-dia summary{cursor:pointer;font-weight:600;padding:4px 0}
+        #tab-plano_producao .pp-dia .pp-linha{border:none;border-top:1px solid var(--border);border-radius:0;margin:0}
+        .pp-ped{display:flex;gap:6px 14px;flex-wrap:wrap;align-items:flex-start;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:10px 14px;margin-bottom:6px}
+        .pp-ped-num{flex:0 0 70px;font-weight:700}
+        .pp-ped-cli{flex:1 1 220px;min-width:0}
+        .pp-ped-sit{flex:1 1 300px;min-width:0}
+        .pp-cfg-cab,.pp-cfg-lin{display:grid;grid-template-columns:minmax(0,1fr) 80px 120px 80px 110px 90px;gap:8px;align-items:center}
+        .pp-cfg-cab{font-size:11px;color:var(--muted);text-transform:uppercase;padding:0 6px 4px;border-bottom:1px solid var(--border)}
+        .pp-cfg-lin{padding:6px;border-bottom:1px solid var(--border);font-size:13px}
+        .pp-mlbl{display:none;color:var(--muted);font-size:11px}
+        @media (max-width:720px){
+          .pp-cfg-cab{display:none}
+          .pp-cfg-lin{grid-template-columns:1fr 1fr}
+          .pp-cfg-lin > div:first-child{grid-column:1 / -1}
+          .pp-mlbl{display:inline}
+          #tab-plano_producao .pp-qtd{text-align:left}
+        }
+      </style>
+      <div class="section-header">
+        <div class="section-title">📋 Plano de Produção do Dia <span class="pp-badge" style="background:#fef3c7;color:#92400e">em teste</span></div>
+        <div class="search-box">
+          <button class="btn btn-outline btn-sm" onclick="ppAbrirConfig()">⚙️ Capacidade e regras</button>
+          <button class="btn btn-outline btn-sm" onclick="renderPlanoProducao(false)">🔄 Recalcular plano</button>
+        </div>
+      </div>
+      <div id="pp-conteudo"></div>
+    </div>
+
   </div><!-- content -->
 </div><!-- app -->
 
@@ -2987,6 +3028,13 @@ tbody td{padding:11px 16px;font-size:14px}
 </div>
 
 <!-- MODAL GERAR OP DA SEPARAÇÃO -->
+<div class="modal-overlay" id="modal-pp-config">
+  <div class="modal" style="max-width:900px">
+    <button class="modal-close" onclick="fecharModal('modal-pp-config')">×</button>
+    <div id="pp-config-conteudo"></div>
+  </div>
+</div>
+
 <div class="modal-overlay" id="modal-op-separacao">
   <div class="modal" style="max-width:620px">
     <button class="modal-close" onclick="fecharModal('modal-op-separacao')">×</button>
@@ -3590,6 +3638,8 @@ function podeVer(modulo){
   if(usuarioLogado.admin) return true;
   // Importações: só admin, sempre.
   if(modulo==='importacoes') return false;
+  // Plano de Produção do Dia: em teste — só admin.
+  if(modulo==='plano_producao') return false;
   // Fretes e Entregas: só admin e quem tem "Controla fretes e entregas" no cadastro,
   // qualquer que seja o tipo do usuário. Vendedor vê só a previsão dentro do pedido.
   if(modulo==='fretes') return usuarioLogado.acesso_fretes === true;
@@ -4422,6 +4472,7 @@ function showTab(tab, el){
     if(!filtroOPJaAplicado){ document.getElementById('op-f-data-ini').value = primeiroDiaMesAtual(); filtroOPJaAplicado = true; }
     renderProducao();
   }
+  if(tab==='plano_producao') renderPlanoProducao(false);
   if(tab==='separacao') renderSeparacao();
   if(tab==='coleta') renderColeta();
   if(tab==='recebimento'){ RECEB_F_STATUS = 'transito'; RECEB_F_FORNEC = ''; renderRecebimento(false); }
@@ -10563,6 +10614,8 @@ async function renderProducao(recarregar = true){
     const bUrgentePendente = b.urgente && b.status !== 'concluida';
     if(aUrgentePendente && !bUrgentePendente) return -1;
     if(!aUrgentePendente && bUrgentePendente) return 1;
+    // OPs abertas geradas pelo mesmo Plano de Produção: na ordem do plano (1º, 2º, 3º...)
+    if(a.plano && a.plano === b.plano && a.status !== 'concluida' && b.status !== 'concluida') return (a.plano_ordem||0) - (b.plano_ordem||0);
     return b.ts_criacao - a.ts_criacao;
   });
 
@@ -10593,7 +10646,7 @@ async function renderProducao(recarregar = true){
         <span class="badge" style="background:${si.bg};color:${si.cor}">${si.label}</span>
       </div>
       <div class="pedido-card-info">📦 Quantidade: <span>${op.qtd_produzida||0} / ${op.qtd_solicitada}</span> (${pct}%)</div>
-      <div class="pedido-card-info">📅 Criada em: <span>${new Date(op.ts_criacao).toLocaleString('pt-BR')}</span></div>
+      <div class="pedido-card-info">📅 Criada em: <span>${new Date(op.ts_criacao).toLocaleString('pt-BR')}</span>${op.plano ? ` · <span style="background:#ede9fe;color:#5b21b6;border-radius:4px;padding:1px 6px;font-size:11px;font-weight:700">📋 Plano ${op.plano.slice(8,10)}/${op.plano.slice(5,7)} · ${op.plano_ordem||'?'}º</span>` : ''}</div>
       <div style="background:#f0f0f0;border-radius:6px;height:6px;margin-top:8px;overflow:hidden">
         <div style="background:${urgentePendente?'#dc2626':si.cor};height:100%;width:${pct}%"></div>
       </div>
@@ -31604,6 +31657,666 @@ async function impIrParaPedido(id){
   await renderImportacoes(true);
   IMP_SUBABA = 'pedidos'; impDesenhar();
   impAbrirPedido(id);
+}
+
+// ══════════════════════════════════════════════
+// ══ PLANO DE PRODUÇÃO DO DIA (só admin — em teste) ══
+// Monta a lista do que produzir hoje a partir de: pedidos em aberto (AA/EA/AP/EX),
+// estoque do acabado, OPs já abertas, estoque de insumos e capacidade de cada produto.
+// Ordem: 1) pedidos que correm risco de passar do prazo (5 dias úteis da digitação);
+// 2) os demais pedidos, do que fica pronto mais rápido para o mais demorado;
+// 3) reposição de estoque (itens com localização) com o que sobrar da capacidade.
+// Firebase: venda média e capacidade pelo histórico são calculadas 1x por dia e
+// guardadas em plano_producao/base (nó pequeno). Na abertura normal da tela só lê
+// pedidos em aberto (por status), OPs abertas (por status), produtos, insumos e 2 nós pequenos.
+// ══════════════════════════════════════════════
+const PP_CFG_PADRAO = { prazo_dias:5, estoque_dias:10, hora_ini:7, hora_fim:17, pessoas:2, cap_padrao:50, cap_manual:{} };
+const PP_DIAS_VENDA = 90;              // janela da venda média
+const PP_DIAS_OPS = 180;               // janela das OPs concluídas usadas na capacidade
+const PP_HORIZONTE_REPOSICAO = 3;      // reposição de estoque só ocupa os 3 primeiros dias da previsão
+let PP_CFG = null, PP_BASE = null, PP_DADOS = null, PP_RES = null, PP_ACAMINHO = {};
+let ppCarregando = false, ppGerando = false;
+
+function ppDiaISO(d){ return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+function ppIniDia(d){ const x = new Date(d); x.setHours(0,0,0,0); return x; }
+function ppUtil(d){ const w = d.getDay(); return w !== 0 && w !== 6; }
+function ppSomarUteis(d, n){ const x = ppIniDia(d); let k = 0; while(k < n){ x.setDate(x.getDate()+1); if(ppUtil(x)) k++; } return x; }
+// Dias úteis de a até b (a fora, b dentro). Negativo se b for antes de a.
+function ppUteisEntre(a, b){
+  const A = ppIniDia(a), B = ppIniDia(b);
+  if(A.getTime() === B.getTime()) return 0;
+  const passo = B > A ? 1 : -1; let n = 0; const x = new Date(A);
+  for(let i = 0; i < 4000 && ppDiaISO(x) !== ppDiaISO(B); i++){ x.setDate(x.getDate()+passo); if(ppUtil(x)) n += passo; }
+  return n;
+}
+function ppDia0(){ const h = agora(); return ppUtil(h) ? ppIniDia(h) : ppSomarUteis(h, 1); }
+function ppDataDoDia(k){ return ppSomarUteis(ppDia0(), k); }
+function ppFmtDia(k){
+  const d = ppDataDoDia(k);
+  const dm = String(d.getDate()).padStart(2,'0')+'/'+String(d.getMonth()+1).padStart(2,'0');
+  const sem = ['dom','seg','ter','qua','qui','sex','sáb'][d.getDay()];
+  if(k === 0) return (ppDiaISO(d) === hojeISO() ? 'Hoje' : 'Próximo dia útil') + ' — ' + sem + ' ' + dm;
+  if(k === 1) return 'Dia seguinte — ' + sem + ' ' + dm;
+  return sem + ' ' + dm;
+}
+function ppFmtDM(d){ return String(d.getDate()).padStart(2,'0')+'/'+String(d.getMonth()+1).padStart(2,'0'); }
+// Horas dentro do expediente (seg–sex, hora_ini às hora_fim) entre dois instantes.
+function ppHorasUteis(t1, t2){
+  if(!(t2 > t1)) return 0;
+  let h = 0; const d = ppIniDia(new Date(t1)); const fim = t2;
+  for(let i = 0; i < 90 && d.getTime() <= fim; i++){
+    if(ppUtil(d)){
+      const a = new Date(d); a.setHours(PP_CFG.hora_ini, 0, 0, 0);
+      const b = new Date(d); b.setHours(PP_CFG.hora_fim, 0, 0, 0);
+      const ini = Math.max(a.getTime(), t1), f = Math.min(b.getTime(), t2);
+      if(f > ini) h += (f - ini) / 3600000;
+    }
+    d.setDate(d.getDate()+1);
+  }
+  return h;
+}
+function ppTemReceita(c){ return !!(RECEITAS_DB[c] && (RECEITAS_DB[c].itens||[]).length); }
+// Capacidade de um produto em peças por dia (equipe toda): manual > histórico > padrão.
+function ppCap(c){
+  const m = Number(PP_CFG.cap_manual?.[c] || 0);
+  if(m > 0) return { v:m, f:'manual' };
+  const b = PP_BASE?.cap?.[c];
+  const auto = b ? Math.max((Number(b.t)||0) * (Number(PP_CFG.pessoas)||1), Number(b.d)||0) : 0;
+  if(auto > 0) return { v:auto, f:'histórico' };
+  return { v: Number(PP_CFG.cap_padrao) || 50, f:'padrão' };
+}
+
+// Venda média por dia útil (últimos 90 dias) e capacidade pelo histórico das OPs.
+// Leitura pesada (pedidos inteiros + OPs concluídas): roda 1x por dia e grava o resultado.
+async function ppRecalcularBase(){
+  const hoje = agora();
+  const desde = agoraTs() - PP_DIAS_VENDA*86400000;
+  const snapPed = await lerNoCache('pedidos');
+  const venda = {}; let primeiro = null;
+  Object.values(snapPed.val() || {}).forEach(p => {
+    if(!['CC','Concluído','AP','EX'].includes(p.status)) return;
+    const t = new Date(p.data).getTime();
+    if(isNaN(t) || t < desde) return;
+    if(primeiro === null || t < primeiro) primeiro = t;
+    (p.itens||[]).forEach(it => {
+      if(!it.codigo || !ppTemReceita(it.codigo)) return;
+      venda[it.codigo] = (venda[it.codigo]||0) + (Number(it.qtd)||0);
+    });
+  });
+  const ini = new Date(primeiro === null ? desde : Math.max(primeiro, desde));
+  const diasUteis = Math.max(20, ppUteisEntre(ini, hoje) + 1);
+  const vendaDia = {};
+  Object.keys(venda).forEach(c => { const v = venda[c] / diasUteis; if(v > 0) vendaDia[c] = Math.round(v*1000)/1000; });
+
+  const snapOps = await db.ref('ordens_producao').orderByChild('status').equalTo('concluida').once('value');
+  const desdeOp = agoraTs() - PP_DIAS_OPS*86400000;
+  const taxas = {}, porDia = {};
+  Object.values(snapOps.val() || {}).forEach(op => {
+    const c = op.produto_codigo, q = Number(op.qtd_produzida||0), tc = Number(op.ts_conclusao||0);
+    if(!c || q <= 0 || !tc || tc < desdeOp) return;
+    const ti = Number(op.ts_iniciada||0);
+    if(ti && tc > ti){
+      const h = ppHorasUteis(ti, tc);
+      if(h >= 0.1 && h <= 40) (taxas[c] = taxas[c] || []).push(q / h);
+    }
+    const dk = ppDiaISO(new Date(tc));
+    porDia[c] = porDia[c] || {};
+    porDia[c][dk] = (porDia[c][dk]||0) + q;
+  });
+  const horasJanela = Math.max(1, (Number(PP_CFG.hora_fim)||17) - (Number(PP_CFG.hora_ini)||7));
+  const cap = {};
+  new Set([...Object.keys(taxas), ...Object.keys(porDia)]).forEach(c => {
+    const r = (taxas[c]||[]).sort((a,b)=>a-b);
+    const mediana = r.length ? r[Math.floor((r.length-1)/2)] : 0;
+    cap[c] = {
+      t: mediana ? Math.max(1, Math.round(mediana*horasJanela)) : 0,   // ritmo de 1 pessoa por dia
+      d: Math.max(0, ...Object.values(porDia[c]||{})),                  // maior dia já produzido
+      n: r.length
+    };
+  });
+  const base = { data: hojeISO(), ts: agoraTs(), por: usuarioLogado?.nome || '', dias_uteis: diasUteis, venda: vendaDia, cap };
+  await db.ref('plano_producao/base').set(base);
+  return base;
+}
+
+async function ppCarregar(forcarBase, aviso){
+  if(!Object.keys(RECEITAS_DB).length) await carregarReceitasFirebase();
+  const [snapCfg, snapBase] = await Promise.all([
+    db.ref('config/plano_producao').once('value'),
+    db.ref('plano_producao/base').once('value')
+  ]);
+  PP_CFG = Object.assign({}, PP_CFG_PADRAO, snapCfg.val() || {});
+  PP_CFG.cap_manual = PP_CFG.cap_manual || {};
+  PP_BASE = snapBase.val();
+  if(forcarBase || !PP_BASE || PP_BASE.data !== hojeISO()){
+    aviso && aviso('Calculando a venda média e a capacidade pelo histórico (1 vez por dia)…');
+    PP_BASE = await ppRecalcularBase();
+  }
+  aviso && aviso('Lendo pedidos em aberto, estoque e OPs…');
+  await Promise.all([carregarProdutosFirebase(), carregarInsumosFirebase()]);
+  const [pedidos, snapP, snapE] = await Promise.all([
+    buscarPedidosPorStatus(['AA','EA','AP','EX']),
+    db.ref('ordens_producao').orderByChild('status').equalTo('pendente').once('value'),
+    db.ref('ordens_producao').orderByChild('status').equalTo('em_producao').once('value')
+  ]);
+  const ops = [...Object.entries(snapP.val()||{}), ...Object.entries(snapE.val()||{})].map(([k,v]) => ({ key:k, ...v }));
+  return { pedidos: Object.entries(pedidos).map(([id,p]) => ({ id, ...p })), ops, ts: agoraTs() };
+}
+
+function ppCalcular(dados){
+  const dia0 = ppDia0();
+  const prodMap = {}; PRODUTOS_DB.forEach(p => { prodMap[p.codigo] = p; });
+  const insMap = {}; INSUMOS_DB.forEach(i => { insMap[String(i.codigo||'').toUpperCase()] = i; });
+  const insEst = {}; Object.keys(insMap).forEach(k => { insEst[k] = Number(insMap[k].estoque_atual||0); });
+  const K = c => String(c||'').toUpperCase();
+  // Peças que travam a produção (embalagem/etiqueta não trava — mesma regra da separação)
+  const receitaReal = c => (RECEITAS_DB[c]?.itens||[]).filter(ri => (Number(ri.qtd)||0) > 0 && insMap[K(ri.codigo)]?.categoria !== 'Embalagens');
+  const nomeProd = c => prodMap[c]?.nome || c;
+
+  const abertos = dados.pedidos.filter(p => ['AA','EA','AP','EX'].includes(p.status));
+  const numsAbertos = new Set(abertos.map(p => normalizarPedidoOP(p.numero)));
+
+  // Itens já separados continuam no estoque físico até a bipagem: não ficam livres para outro pedido
+  const separado = {};
+  abertos.forEach(p => (p.itens||[]).forEach(it => {
+    if(it.separado && it.codigo) separado[it.codigo] = (separado[it.codigo]||0) + (Number(it.qtd)||0);
+  }));
+  const livre = {};
+  const getLivre = c => { if(!(c in livre)) livre[c] = Math.max(0, Number(prodMap[c]?.quantidade||0) - (separado[c]||0)); return livre[c]; };
+
+  // OPs já abertas: ocupam a capacidade de hoje, já têm insumo comprometido e cobrem o pedido de origem
+  const opsPed = {}, opsPool = {};
+  let cargaOps = 0;
+  dados.ops.forEach(op => {
+    const c = op.produto_codigo;
+    const rest = Math.max(0, (Number(op.qtd_solicitada)||0) - (Number(op.qtd_produzida)||0));
+    if(!c || rest <= 0) return;
+    cargaOps += rest / ppCap(c).v;
+    (op.receita||[]).forEach(ri => { const k = K(ri.codigo); if(k in insEst) insEst[k] -= (Number(ri.qtd)||0) * rest; });
+    const num = normalizarPedidoOP(op.pedido_origem);
+    if(num && numsAbertos.has(num)){ opsPed[num] = opsPed[num] || {}; opsPed[num][c] = (opsPed[num][c]||0) + rest; }
+    else opsPool[c] = (opsPool[c]||0) + rest;
+  });
+
+  // Necessidade de cada pedido (só produtos com receita e itens ainda não separados)
+  const lista = [];
+  abertos.forEach(p => {
+    const num = normalizarPedidoOP(p.numero);
+    const nec = {};
+    (p.itens||[]).forEach(it => {
+      if(!it.codigo || it.separado || !ppTemReceita(it.codigo)) return;
+      nec[it.codigo] = (nec[it.codigo]||0) + (Number(it.qtd)||0);
+    });
+    const doPed = opsPed[num] || {};
+    Object.keys(doPed).forEach(c => {
+      const usa = Math.min(nec[c]||0, doPed[c]);
+      if(nec[c]) nec[c] -= usa;
+      const sobra = doPed[c] - usa;
+      if(sobra > 0) opsPool[c] = (opsPool[c]||0) + sobra;
+    });
+    Object.keys(nec).forEach(c => { if(nec[c] <= 0) delete nec[c]; });
+    const dataDig = new Date(p.data);
+    const prazo = ppSomarUteis(isNaN(dataDig) ? agora() : dataDig, Number(PP_CFG.prazo_dias)||5);
+    lista.push({
+      id: p.id, num, numero: p.numero, cliente: p.cliente_nome || '', status: p.status, data: p.data,
+      prazo, diasRest: ppUteisEntre(dia0, prazo), nec, temOP: !!opsPed[num],
+      esforco: 0, fimDia: null, risco: false, urgente: false, bloqueado: false, faltaIns: []
+    });
+  });
+
+  let cursor = cargaOps;   // dias de produção já ocupados (0 = começo do dia de hoje)
+  const linhas = []; let ordem = 0;
+
+  const avaliar = p => {
+    let esf = 0; const prod = {}, insNec = {};
+    Object.keys(p.nec).forEach(c => {
+      const disp = getLivre(c) + (opsPool[c]||0);
+      const falta = Math.max(0, p.nec[c] - disp);
+      if(falta <= 0) return;
+      prod[c] = falta;
+      esf += falta / ppCap(c).v;
+      receitaReal(c).forEach(ri => { const k = K(ri.codigo); insNec[k] = (insNec[k]||0) + Number(ri.qtd)*falta; });
+    });
+    const faltaIns = Object.keys(insNec).filter(k => insNec[k] > (insEst[k]||0) + 1e-9)
+      .map(k => ({ codigo:k, nome: insMap[k]?.nome || '', precisa: insNec[k], tem: Math.max(0, insEst[k]||0), cadastrado: !!insMap[k] }));
+    return { esf, prod, insNec, faltaIns };
+  };
+  const consumirEstoque = p => {
+    Object.keys(p.nec).forEach(c => {
+      let n = p.nec[c];
+      const l = Math.min(n, getLivre(c)); livre[c] -= l; n -= l;
+      const o = Math.min(n, opsPool[c]||0); if(o > 0) opsPool[c] -= o;
+    });
+  };
+  // Coloca a produção na linha do tempo, dividindo entre os dias quando não cabe num dia só
+  const agendar = (c, qtd, destino, ped, extra) => {
+    const cap = ppCap(c).v; let rest = qtd, ultimo = null;
+    for(let guarda = 0; rest > 0 && guarda < 5000; guarda++){
+      const d = Math.floor(cursor + 1e-9);
+      const espaco = (d + 1) - cursor;
+      let cabe = Math.floor(espaco*cap + 1e-6);
+      if(cabe <= 0){ if(espaco >= 1 - 1e-9) cabe = 1; else { cursor = d + 1; continue; } }
+      // Sobra pequena (até 5% do dia) não vira OP separada no dia seguinte: termina hoje
+      const q = (rest - cabe) <= Math.max(1, Math.round(cap*0.05)) ? rest : Math.min(rest, cabe);
+      const ant = linhas[linhas.length-1];
+      if(ant && ant.dia === d && ant.codigo === c && ant.destino === destino && ant.pedido === ped) ant.qtd += q;
+      else linhas.push({ ordem: ++ordem, dia: d, codigo: c, nome: nomeProd(c), qtd: q, destino, pedido: ped, ...(extra||{}) });
+      cursor += q / cap; rest -= q; ultimo = d;
+    }
+    return ultimo;
+  };
+  const comparar = (a, b) => { for(let i = 0; i < a.length; i++){ if(a[i] !== b[i]) return a[i] - b[i]; } return 0; };
+
+  // 1 e 2) Pedidos
+  const pend = lista.filter(p => Object.keys(p.nec).length);
+  const semNecessidade = lista.filter(p => !Object.keys(p.nec).length);
+  const ordemPedidos = [];
+  while(pend.length){
+    let melhor = null, mAval = null, mChave = null;
+    for(const p of pend){
+      const a = avaliar(p);
+      if(a.faltaIns.length) continue;
+      const folga = p.diasRest - (cursor + a.esf);
+      const chave = folga < 1 ? [0, folga, 0] : [1, a.esf, new Date(p.data).getTime() || 0];
+      if(!melhor || comparar(chave, mChave) < 0){ melhor = p; mAval = a; mChave = chave; }
+    }
+    if(!melhor) break;
+    pend.splice(pend.indexOf(melhor), 1);
+    melhor.esforco = mAval.esf;
+    melhor.urgente = mChave[0] === 0 && mAval.esf > 0;
+    consumirEstoque(melhor);
+    Object.keys(mAval.insNec).forEach(k => { insEst[k] = (insEst[k]||0) - mAval.insNec[k]; });
+    let fim = null;
+    Object.keys(mAval.prod).forEach(c => { const d = agendar(c, mAval.prod[c], 'pedido', melhor); if(d !== null) fim = fim === null ? d : Math.max(fim, d); });
+    melhor.fimDia = fim;
+    melhor.risco = fim !== null && cursor > melhor.diasRest + 1e-9;
+    ordemPedidos.push(melhor);
+  }
+  // Pedidos que dependem de insumo em falta: seguram o estoque do acabado que já existe,
+  // mas não entram na produção até o insumo chegar.
+  const bloqueados = pend.sort((a,b) => new Date(a.data) - new Date(b.data));
+  bloqueados.forEach(p => {
+    const a = avaliar(p);
+    p.bloqueado = true; p.faltaIns = a.faltaIns; p.prodFalta = a.prod;
+    consumirEstoque(p);
+  });
+
+  // 3) Reposição de estoque: itens com localização, receita e venda nos últimos 90 dias.
+  // Sobe todos por etapas (3, 6, ... dias de cobertura) para um item não tomar o dia inteiro.
+  const venda = PP_BASE?.venda || {};
+  const extraRepo = {};
+  const projetado = c => getLivre(c) + (opsPool[c]||0) + (extraRepo[c]||0);
+  const cands = Object.keys(RECEITAS_DB).filter(c => ppTemReceita(c) && prodMap[c] && String(prodMap[c].localizacao||'').trim() && (venda[c]||0) > 0);
+  const alvoDias = Math.max(1, Number(PP_CFG.estoque_dias)||10);
+  const etapas = [...new Set([3, 6, alvoDias].filter(n => n <= alvoDias))].sort((a,b)=>a-b);
+  const repoSemInsumo = {};
+  const cobAntes = {};
+  cands.forEach(c => { cobAntes[c] = projetado(c) / venda[c]; });
+  for(const nv of etapas){
+    if(cursor >= PP_HORIZONTE_REPOSICAO) break;
+    const ordenados = cands.map(c => ({ c, cob: projetado(c)/venda[c] })).filter(x => x.cob < nv).sort((a,b) => a.cob - b.cob);
+    for(const { c } of ordenados){
+      if(cursor >= PP_HORIZONTE_REPOSICAO) break;
+      let q = Math.ceil(nv*venda[c] - projetado(c));
+      if(q <= 0) continue;
+      let maxIns = Infinity, gargalo = null;
+      receitaReal(c).forEach(ri => {
+        const k = K(ri.codigo); const m = Math.floor(Math.max(0, insEst[k]||0) / Number(ri.qtd));
+        if(m < maxIns){ maxIns = m; gargalo = k; }
+      });
+      if(maxIns < q){ repoSemInsumo[c] = { gargalo, nome: insMap[gargalo]?.nome || '' }; q = maxIns; }
+      if(q <= 0) continue;
+      const cap = ppCap(c).v;
+      q = Math.min(q, Math.max(0, Math.floor((PP_HORIZONTE_REPOSICAO - cursor)*cap + 1e-6)));
+      if(q <= 0) continue;
+      receitaReal(c).forEach(ri => { const k = K(ri.codigo); insEst[k] = (insEst[k]||0) - Number(ri.qtd)*q; });
+      agendar(c, q, 'estoque', null);
+      extraRepo[c] = (extraRepo[c]||0) + q;
+    }
+  }
+  // Junta as linhas de estoque do mesmo produto no mesmo dia (vieram de etapas diferentes)
+  const final = [];
+  linhas.forEach(l => {
+    if(l.destino === 'estoque'){
+      const j = final.find(x => x.destino === 'estoque' && x.dia === l.dia && x.codigo === l.codigo);
+      if(j){ j.qtd += l.qtd; return; }
+    }
+    final.push(l);
+  });
+  final.sort((a,b) => a.dia - b.dia || a.ordem - b.ordem);
+  // Cobertura antes/depois de cada linha, acumulando dia a dia
+  const acum = {};
+  final.forEach((l, i) => {
+    l.ordem = i + 1;
+    if(l.destino === 'estoque'){
+      const v = venda[l.codigo];
+      l.cobAntes = cobAntes[l.codigo] + (acum[l.codigo]||0) / v;
+      acum[l.codigo] = (acum[l.codigo]||0) + l.qtd;
+      l.cobDepois = cobAntes[l.codigo] + acum[l.codigo] / v;
+      l.vendaDia = v;
+    }
+  });
+
+  return {
+    ts: dados.ts, dia0, cargaOps, linhas: final, ordemPedidos, semNecessidade, bloqueados,
+    repoSemInsumo, opsAbertas: dados.ops.length, opsKeys: dados.ops.map(o => o.key),
+    totalDias: Math.ceil(cursor - 1e-9)
+  };
+}
+
+// Pedidos de compra a caminho (Em Separação / Em Trânsito) dos insumos que estão faltando.
+// Só lê o nó de compras quando existe algum insumo em falta.
+async function ppCarregarACaminho(){
+  PP_ACAMINHO = {};
+  const precisa = new Set();
+  PP_RES.bloqueados.forEach(p => p.faltaIns.forEach(f => precisa.add(f.codigo)));
+  Object.values(PP_RES.repoSemInsumo).forEach(r => r.gargalo && precisa.add(r.gargalo));
+  if(!precisa.size) return;
+  try {
+    const snap = await lerNoCache('pedidos_compra');
+    Object.values(snap.val() || {}).forEach(c => {
+      if(!['separacao','transito'].includes(c.status)) return;
+      (c.itens||[]).forEach(it => {
+        const k = String(it.codigo||'').toUpperCase();
+        if(!precisa.has(k)) return;
+        (PP_ACAMINHO[k] = PP_ACAMINHO[k] || []).push({
+          compra: c.numero_origem || '', fornecedor: c.fornecedor || '', qtd: Number(it.qtd)||0,
+          status: c.status === 'transito' ? 'Em Trânsito' : 'Em Separação', data: c.data || ''
+        });
+      });
+    });
+  } catch(e){ console.warn('[Plano] compras a caminho não carregadas:', e); }
+}
+function ppTextoACaminho(k){
+  const l = PP_ACAMINHO[k];
+  if(!l || !l.length) return '<span style="color:#dc2626">sem pedido de compra a caminho</span>';
+  return l.map(x => `a caminho: ${x.qtd.toLocaleString('pt-BR')} un — ${esc(x.compra)} ${esc(x.fornecedor)} (${x.status})`).join('<br>');
+}
+
+async function renderPlanoProducao(forcarBase){
+  const el = document.getElementById('pp-conteudo');
+  if(!el) return;
+  if(!usuarioLogado?.admin){ el.innerHTML = '<div style="padding:32px;text-align:center;color:var(--muted)">Acesso restrito ao administrador.</div>'; return; }
+  if(ppCarregando) return;
+  ppCarregando = true;
+  const aviso = msg => { el.innerHTML = `<div style="padding:32px;text-align:center;color:var(--muted)">⏳ ${esc(msg)}</div>`; };
+  aviso('Calculando o plano…');
+  try {
+    PP_DADOS = await ppCarregar(forcarBase, aviso);
+    PP_RES = ppCalcular(PP_DADOS);
+    await ppCarregarACaminho();
+    ppDesenhar();
+  } catch(e){
+    console.error('[Plano de produção]', e);
+    el.innerHTML = `<div style="padding:32px;text-align:center;color:#dc2626">Erro ao montar o plano: ${esc(e.message||String(e))}</div>`;
+  } finally { ppCarregando = false; }
+}
+
+function ppBadge(txt, cor, bg){ return `<span class="pp-badge" style="color:${cor};background:${bg}">${txt}</span>`; }
+function ppTextoPrazo(p){
+  const dm = ppFmtDM(p.prazo);
+  if(p.diasRest < 0) return ppBadge(`prazo vencido (${dm})`, '#fff', '#dc2626');
+  if(p.diasRest === 0) return ppBadge(`prazo vence hoje (${dm})`, '#b91c1c', '#fee2e2');
+  return ppBadge(`prazo ${dm} · ${p.diasRest} dia${p.diasRest>1?'s':''} út.`, '#475569', '#f1f5f9');
+}
+function ppTextoSituacao(p){
+  if(p.bloqueado) return ppBadge('⛔ aguardando insumo', '#b91c1c', '#fee2e2');
+  let s = '';
+  if(p.fimDia === null) s = ppBadge(p.temOP ? '✅ coberto (estoque / OP já lançada)' : '✅ sai do estoque', '#166534', '#dcfce7');
+  else s = ppBadge(p.fimDia === 0 ? '🏭 produção fica pronta hoje' : `🏭 produção pronta ${ppFmtDM(ppDataDoDia(p.fimDia))}`, '#1e40af', '#dbeafe');
+  if(p.risco) s += ' ' + ppBadge('⚠️ pode passar do prazo', '#92400e', '#fef3c7');
+  return s;
+}
+
+function ppDesenhar(){
+  const r = PP_RES, el = document.getElementById('pp-conteudo');
+  const hoje = r.linhas.filter(l => l.dia === 0);
+  r.hoje = hoje;
+  const ocupHoje = Math.min(1, r.cargaOps) + hoje.reduce((s,l) => s + l.qtd/ppCap(l.codigo).v, 0);
+  const pecasHoje = hoje.reduce((s,l) => s + l.qtd, 0);
+  const comProd = r.ordemPedidos.filter(p => p.fimDia !== null);
+  const doEstoque = r.ordemPedidos.filter(p => p.fimDia === null);
+  const risco = r.ordemPedidos.filter(p => p.risco);
+  const pct = v => Math.round(v*100) + '%';
+  const base = PP_BASE || {};
+
+  const cards = `
+    <div class="dashboard-cards" style="margin-bottom:14px">
+      <div class="dash-card"><div class="dash-card-label">OPs já abertas</div><div class="dash-card-value">${r.opsAbertas}</div>
+        <div style="font-size:11px;color:var(--muted)">${r.cargaOps > 1 ? 'ocupam ' + r.cargaOps.toFixed(1).replace('.',',') + ' dias' : 'ocupam ' + pct(r.cargaOps) + ' do dia'}</div></div>
+      <div class="dash-card"><div class="dash-card-label">Plano de hoje</div><div class="dash-card-value" style="color:#1565c0">${pecasHoje.toLocaleString('pt-BR')} pç</div>
+        <div style="font-size:11px;color:var(--muted)">${hoje.length} OP(s) · dia ${pct(Math.min(ocupHoje,1))} ocupado</div></div>
+      <div class="dash-card"><div class="dash-card-label">Pedidos que dependem de produção</div><div class="dash-card-value">${comProd.length}</div>
+        <div style="font-size:11px;color:var(--muted)">${doEstoque.length + r.semNecessidade.length} já cobertos</div></div>
+      <div class="dash-card"><div class="dash-card-label">⚠️ Podem passar do prazo</div><div class="dash-card-value" style="color:${risco.length?'#d97706':'inherit'}">${risco.length}</div></div>
+      <div class="dash-card"><div class="dash-card-label">⛔ Aguardando insumo</div><div class="dash-card-value" style="color:${r.bloqueados.length?'#dc2626':'inherit'}">${r.bloqueados.length}</div></div>
+    </div>`;
+
+  const linhaHtml = (l, i, editavel) => {
+    const cap = ppCap(l.codigo);
+    let destino, motivo;
+    if(l.destino === 'pedido'){
+      const p = l.pedido;
+      destino = `<strong>Pedido ${esc(p.num)}</strong> — ${esc(p.cliente)}`;
+      motivo = (p.urgente ? ppBadge('🔴 prioridade de prazo', '#b91c1c', '#fee2e2') + ' ' : '') + ppTextoPrazo(p) +
+        (p.fimDia === l.dia ? ' ' + ppBadge(l.dia === 0 ? 'libera o pedido hoje' : 'libera o pedido neste dia', '#166534', '#dcfce7') : '');
+    } else {
+      destino = '<strong>📦 Estoque</strong>';
+      motivo = ppBadge(`cobertura ${Math.floor(l.cobAntes||0)} → ${Math.floor(l.cobDepois||0)} dias`, '#475569', '#f1f5f9') +
+        ` <span style="font-size:11px;color:var(--muted)">venda ${String(Math.round((l.vendaDia||0)*10)/10).replace('.',',')}/dia</span>`;
+    }
+    const tempo = `<span style="font-size:11px;color:var(--muted)">≈ ${pct(l.qtd/cap.v)} do dia (cap. ${Math.round(cap.v)}/dia, ${cap.f})</span>`;
+    return `<div class="pp-linha">
+      ${editavel ? `<input type="checkbox" class="pp-chk" data-i="${i}" checked onchange="ppAtualizarBotao()" style="width:18px;height:18px;flex:0 0 auto">` : ''}
+      <div class="pp-ord">${l.ordem}º</div>
+      <div class="pp-prod"><span class="pp-cod">${esc(l.codigo)}</span> ${esc(l.nome)}<br>${tempo}</div>
+      <div class="pp-qtd">${editavel ? `<input type="number" min="0" step="1" id="pp-q-${i}" value="${l.qtd}" oninput="ppAtualizarBotao()" style="width:80px;text-align:right">` : `<strong>${l.qtd.toLocaleString('pt-BR')}</strong>`} un</div>
+      <div class="pp-dest">${destino}<br>${motivo}</div>
+    </div>`;
+  };
+
+  const blocoHoje = `
+    <div class="pp-sec-tit">🏭 ${ppFmtDia(0)}</div>
+    ${r.cargaOps >= 1 ? `<div class="pp-aviso">⚠️ As OPs já abertas ocupam ${r.cargaOps.toFixed(1).replace('.',',')} dia(s) de produção. Confira na aba Ordens de Produção se alguma ficou esquecida aberta — o plano só começa depois delas.</div>` : ''}
+    ${hoje.length ? hoje.map((l,i) => linhaHtml(l, i, true)).join('') : '<div style="padding:16px;color:var(--muted)">Nada novo para produzir hoje.</div>'}
+    ${hoje.length ? `<div style="display:flex;justify-content:flex-end;margin:10px 0 18px"><button class="btn btn-primary" id="pp-btn-gerar" onclick="ppGerarOPs()">✅ Gerar OPs</button></div>` : ''}`;
+
+  let blocoProx = '';
+  for(let d = 1; d <= r.totalDias; d++){
+    const ls = r.linhas.filter(l => l.dia === d);
+    if(!ls.length) continue;
+    blocoProx += `<details class="pp-dia"><summary>${ppFmtDia(d)} — ${ls.reduce((s,l)=>s+l.qtd,0).toLocaleString('pt-BR')} pç em ${ls.length} item(ns)</summary>${ls.map((l,i) => linhaHtml(l, i, false)).join('')}</details>`;
+  }
+  if(blocoProx) blocoProx = `<div class="pp-sec-tit">📅 Próximos dias (previsão — recalcula todo dia)</div>${blocoProx}`;
+
+  const pedHtml = p => {
+    let det = '';
+    if(p.bloqueado){
+      det = p.faltaIns.map(f => `<div style="font-size:12px;margin-top:4px">⛔ <strong>${esc(f.codigo)}</strong> ${esc(f.nome)} — precisa ${Math.ceil(f.precisa).toLocaleString('pt-BR')}, livre ${Math.floor(f.tem).toLocaleString('pt-BR')}${f.cadastrado?'':' <span style="color:#dc2626">(não cadastrado como insumo)</span>'}<br><span style="color:var(--muted)">${ppTextoACaminho(f.codigo)}</span></div>`).join('');
+    } else if(p.esforco > 0){
+      det = `<div style="font-size:12px;color:var(--muted);margin-top:4px">Produção: ${Object.keys(p.nec).map(c=>esc(c)).join(', ')} · ≈ ${pct(p.esforco)} de um dia</div>`;
+    }
+    return `<div class="pp-ped">
+      <div class="pp-ped-num">${esc(p.num)}</div>
+      <div class="pp-ped-cli">${esc(p.cliente)}<br><span style="font-size:11px;color:var(--muted)">digitado ${fmtData(p.data)} · ${statusBadge(p.status)}</span></div>
+      <div class="pp-ped-sit">${ppTextoPrazo(p)} ${ppTextoSituacao(p)}${det}</div>
+    </div>`;
+  };
+  const blocoPedidos = `<div class="pp-sec-tit">📋 Pedidos em aberto que usam produção — na ordem do plano</div>
+    ${r.ordemPedidos.map(pedHtml).join('')}${r.bloqueados.map(pedHtml).join('')}
+    ${!r.ordemPedidos.length && !r.bloqueados.length ? '<div style="padding:16px;color:var(--muted)">Nenhum pedido em aberto com item de produção.</div>' : ''}`;
+
+  const semIns = Object.keys(r.repoSemInsumo);
+  const blocoRepoIns = semIns.length ? `<details class="pp-dia" style="margin-top:14px"><summary>🔎 Reposição limitada por falta de insumo (${semIns.length})</summary>
+    ${semIns.map(c => { const g = r.repoSemInsumo[c]; return `<div class="pp-ped"><div class="pp-ped-num">${esc(c)}</div><div class="pp-ped-cli">${esc(PRODUTOS_DB.find(p=>p.codigo===c)?.nome||'')}</div><div class="pp-ped-sit" style="font-size:12px">falta <strong>${esc(g.gargalo||'')}</strong> ${esc(g.nome)}<br><span style="color:var(--muted)">${ppTextoACaminho(g.gargalo)}</span></div></div>`; }).join('')}</details>` : '';
+
+  el.innerHTML = cards + blocoHoje + blocoProx + blocoPedidos + blocoRepoIns +
+    `<div style="font-size:11px;color:var(--muted);margin-top:18px;line-height:1.6">
+      Regras: prazo de ${PP_CFG.prazo_dias} dias úteis após a digitação (seg–sex, sem feriados); pedido com menos de 1 dia de folga passa na frente;
+      os demais vão do que fica pronto mais rápido para o mais demorado. Reposição: itens com localização, até ${PP_CFG.estoque_dias} dias de venda
+      (média dos últimos ${PP_DIAS_VENDA} dias), só com a capacidade que sobra.
+      Histórico calculado em ${base.ts ? new Date(base.ts).toLocaleString('pt-BR') : '—'}${base.por ? ' por ' + esc(base.por) : ''}.
+    </div>`;
+  ppAtualizarBotao();
+}
+
+function ppAtualizarBotao(){
+  const b = document.getElementById('pp-btn-gerar');
+  if(!b) return;
+  const n = [...document.querySelectorAll('.pp-chk:checked')].filter(ch => (Number(document.getElementById('pp-q-'+ch.dataset.i)?.value)||0) > 0).length;
+  b.textContent = `✅ Gerar ${n} OP${n===1?'':'s'} de hoje`;
+  b.disabled = n === 0;
+}
+
+async function ppGerarOPs(){
+  if(!usuarioLogado?.admin){ toast('Só o administrador pode gerar as OPs do plano.','error'); return; }
+  if(ppGerando || !PP_RES) return;
+  const sel = [...document.querySelectorAll('.pp-chk:checked')].map(ch => {
+    const l = PP_RES.hoje[Number(ch.dataset.i)];
+    return { ...l, qtd: Math.floor(Number(document.getElementById('pp-q-'+ch.dataset.i)?.value)||0) };
+  }).filter(l => l.qtd > 0);
+  if(!sel.length){ toast('Nenhuma linha selecionada.','error'); return; }
+
+  ppGerando = true;
+  const btn = document.getElementById('pp-btn-gerar'); if(btn) btn.disabled = true;
+  try {
+    // Alguém lançou ou mexeu em OP depois que o plano foi calculado? Então o plano está velho.
+    const [snapP, snapE] = await Promise.all([
+      db.ref('ordens_producao').orderByChild('status').equalTo('pendente').once('value'),
+      db.ref('ordens_producao').orderByChild('status').equalTo('em_producao').once('value')
+    ]);
+    const atuais = new Set([...Object.keys(snapP.val()||{}), ...Object.keys(snapE.val()||{})]);
+    const antes = new Set(PP_RES.opsKeys);
+    const mudou = [...atuais].some(k => !antes.has(k));
+    if(mudou){
+      toast('Foram lançadas OPs depois que o plano foi calculado — recalculei. Confira e gere de novo.','error');
+      ppGerando = false;
+      await renderPlanoProducao(false);
+      return;
+    }
+    const hojeK = hojeISO();
+    const snapG = await db.ref('plano_producao/gerado/'+hojeK).once('value');
+    const g = snapG.val();
+    const lista = sel.map(l => `• ${esc(l.codigo)} — ${l.qtd} un → ${l.destino === 'pedido' ? 'Pedido ' + esc(l.pedido.num) : 'Estoque'}`);
+    let msg = `Gerar <strong>${sel.length} OP(s)</strong> do plano de hoje?\n\n${lista.slice(0,20).join('\n')}${lista.length>20 ? `\n… e mais ${lista.length-20}` : ''}`;
+    if(g) msg = `<strong style="color:#d97706">⚠️ Hoje já foram geradas ${g.qtd||0} OP(s) pelo plano (última vez às ${new Date(g.ts).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})}, ${esc(g.por||'')}).</strong> O plano já desconta as OPs abertas.\n\n` + msg;
+    if(!(await confirmCustom(msg, 'Gerar OPs'))){ ppGerando = false; ppAtualizarBotao(); return; }
+
+    let criadas = 0;
+    for(let i = 0; i < sel.length; i++){
+      const l = sel[i];
+      const numSnap = await db.ref('contador_op').transaction(v => (v||0) + 1);
+      const numero = numSnap.snapshot.val();
+      const key = 'op_' + db.ref('ordens_producao').push().key;
+      await db.ref('ordens_producao/'+key).set({
+        numero,
+        produto_codigo: l.codigo,
+        produto_nome: l.nome,
+        qtd_solicitada: l.qtd,
+        qtd_produzida: 0,
+        status: 'pendente',
+        urgente: !!(l.destino === 'pedido' && l.pedido?.urgente),
+        receita: RECEITAS_DB[l.codigo]?.itens || [],
+        destino: l.destino,
+        pedido_origem: l.destino === 'pedido' ? l.pedido.num : null,
+        responsavel: usuarioLogado.nome,
+        plano: hojeK,
+        plano_ordem: l.ordem,
+        ts_criacao: agoraTs(),
+        ts_conclusao: null
+      });
+      criadas++;
+    }
+    await db.ref('plano_producao/gerado/'+hojeK).transaction(cur => ({
+      qtd: (Number(cur?.qtd)||0) + criadas, ts: agoraTs(), por: usuarioLogado.nome
+    }));
+    toast(`✓ ${criadas} OP(s) criada(s) pelo plano!`, 'success');
+    ppGerando = false;
+    await renderPlanoProducao(false);
+  } catch(e){
+    toast('Erro ao gerar as OPs: ' + e.message + ' — confira na aba Ordens de Produção quais foram criadas antes de tentar de novo.', 'error');
+    ppGerando = false;
+    ppAtualizarBotao();
+  }
+}
+
+// ── Capacidade e regras ──
+function ppAbrirConfig(){
+  if(!PP_CFG || !PP_RES){ toast('Aguarde o plano terminar de calcular.','error'); return; }
+  const venda = PP_BASE?.venda || {};
+  const usados = new Set();
+  PP_RES.linhas.forEach(l => usados.add(l.codigo));
+  PP_RES.ordemPedidos.concat(PP_RES.bloqueados).forEach(p => Object.keys(p.nec).forEach(c => usados.add(c)));
+  const codigos = Object.keys(RECEITAS_DB).filter(c => ppTemReceita(c) && PRODUTOS_DB.some(p => p.codigo === c));
+  codigos.sort((a,b) => (usados.has(b)?1:0) - (usados.has(a)?1:0) || (venda[b]||0) - (venda[a]||0) || a.localeCompare(b));
+  const f = (id, rot, val, extra) => `<div class="form-group"><label>${rot}</label><input type="number" id="${id}" value="${val}" ${extra||''}></div>`;
+  document.getElementById('pp-config-conteudo').innerHTML = `
+    <div class="modal-title">⚙️ Capacidade e regras do plano</div>
+    <div class="form-row">
+      ${f('pp-c-prazo','Prazo do pedido (dias úteis)',PP_CFG.prazo_dias,'min="1" step="1"')}
+      ${f('pp-c-estoque','Dias de estoque (reposição)',PP_CFG.estoque_dias,'min="1" step="1"')}
+      ${f('pp-c-pessoas','Pessoas na produção',PP_CFG.pessoas,'min="1" step="1"')}
+    </div>
+    <div class="form-row">
+      ${f('pp-c-hini','Expediente — início (hora)',PP_CFG.hora_ini,'min="0" max="23" step="1"')}
+      ${f('pp-c-hfim','Expediente — fim (hora)',PP_CFG.hora_fim,'min="1" max="24" step="1"')}
+      ${f('pp-c-cappad','Capacidade padrão (pç/dia) p/ item sem histórico',PP_CFG.cap_padrao,'min="1" step="1"')}
+    </div>
+    <div style="font-size:12px;color:var(--muted);margin:6px 0 10px;line-height:1.5">
+      <strong>Capacidade</strong> = quantas peças do item a equipe toda faz num dia inteiro só nele.
+      O sistema usa o maior valor entre: ritmo das OPs (tempo entre iniciar e concluir, dentro do expediente) × pessoas, e o maior dia já produzido.
+      Preencha a coluna <strong>Manual</strong> para corrigir — o valor manual sempre vale. Deixe vazio para voltar ao automático.
+      Mudar pessoas/expediente só afeta o ritmo das OPs depois de "Recalcular histórico".
+    </div>
+    <input type="text" id="pp-c-busca" placeholder="🔍 Buscar código ou nome..." oninput="ppFiltrarConfig()" style="width:100%;margin-bottom:8px">
+    <div class="pp-cfg-cab"><div>Produto</div><div>Venda/dia</div><div>Ritmo OPs</div><div>Maior dia</div><div>Usada</div><div>Manual</div></div>
+    <div id="pp-c-lista" style="max-height:48vh;overflow-y:auto">
+      ${codigos.map(c => {
+        const b = PP_BASE?.cap?.[c] || {}; const cap = ppCap(c);
+        const nome = PRODUTOS_DB.find(p => p.codigo === c)?.nome || '';
+        return `<div class="pp-cfg-lin" data-busca="${esc((c+' '+nome).toLowerCase())}">
+          <div><span class="pp-cod">${esc(c)}</span> ${esc(nome)}${usados.has(c)?' <span class="pp-badge" style="background:#dbeafe;color:#1e40af">no plano</span>':''}</div>
+          <div><span class="pp-mlbl">Venda/dia: </span>${venda[c] ? String(Math.round(venda[c]*10)/10).replace('.',',') : '—'}</div>
+          <div><span class="pp-mlbl">Ritmo OPs: </span>${b.t ? b.t + ' × ' + (PP_CFG.pessoas||1) + ' <span style="font-size:11px;color:var(--muted)">(' + b.n + ' OP)</span>' : '—'}</div>
+          <div><span class="pp-mlbl">Maior dia: </span>${b.d || '—'}</div>
+          <div><span class="pp-mlbl">Usada: </span><strong>${Math.round(cap.v)}</strong> <span style="font-size:11px;color:var(--muted)">${cap.f}</span></div>
+          <div><input type="number" min="0" step="1" class="pp-c-man" data-cod="${esc(c)}" value="${PP_CFG.cap_manual[c] || ''}" placeholder="auto" style="width:80px"></div>
+        </div>`;
+      }).join('')}
+    </div>
+    <div style="display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap;margin-top:14px">
+      <button class="btn btn-outline" onclick="ppRecalcularHistorico()">🔄 Recalcular histórico agora</button>
+      <button class="btn btn-primary" onclick="ppSalvarConfig()">💾 Salvar e recalcular o plano</button>
+    </div>`;
+  abrirModal('modal-pp-config');
+}
+function ppFiltrarConfig(){
+  const t = (document.getElementById('pp-c-busca').value||'').toLowerCase().trim();
+  document.querySelectorAll('#pp-c-lista .pp-cfg-lin').forEach(l => { l.style.display = !t || l.dataset.busca.includes(t) ? '' : 'none'; });
+}
+async function ppSalvarConfig(){
+  if(!usuarioLogado?.admin) return;
+  const n = (id, min, padrao) => { const v = Math.floor(Number(document.getElementById(id).value)); return v >= min ? v : padrao; };
+  const cap_manual = {};
+  document.querySelectorAll('.pp-c-man').forEach(inp => { const v = Number(inp.value); if(v > 0) cap_manual[inp.dataset.cod] = v; });
+  const hIni = n('pp-c-hini', 0, 7), hFim = n('pp-c-hfim', 1, 17);
+  if(hFim <= hIni){ toast('O fim do expediente tem que ser depois do início.','error'); return; }
+  const novo = {
+    prazo_dias: n('pp-c-prazo', 1, 5), estoque_dias: n('pp-c-estoque', 1, 10), pessoas: n('pp-c-pessoas', 1, 2),
+    hora_ini: hIni, hora_fim: hFim, cap_padrao: n('pp-c-cappad', 1, 50), cap_manual,
+    alterado_por: usuarioLogado.nome, alterado_ts: agoraTs()
+  };
+  try {
+    await db.ref('config/plano_producao').set(novo);
+    fecharModal('modal-pp-config');
+    toast('✓ Regras salvas', 'success');
+    await renderPlanoProducao(false);
+  } catch(e){ toast('Erro ao salvar: ' + e.message, 'error'); }
+}
+async function ppRecalcularHistorico(){
+  fecharModal('modal-pp-config');
+  invalidarCacheNo('pedidos');
+  await renderPlanoProducao(true);
 }
 
 </script>
