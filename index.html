@@ -360,7 +360,7 @@ tbody td{padding:11px 16px;font-size:14px}
            navegador está servindo cache. Atualizado a cada entrega. -->
       <span id="build-stamp" title="Versão publicada — se não bater com a última entrega, o GitHub Pages não publicou ou o navegador está com cache antigo"
             style="font-size:11px;font-weight:600;color:rgba(255,255,255,.85);background:rgba(255,255,255,.12);padding:3px 9px;border-radius:20px;margin:0 4px;white-space:nowrap;cursor:help"
-            onclick="alert('Versão desta build: 09/12/2026 14:47\n\nSe não for a mais recente, force o recarregamento com Ctrl+F5 ou verifique se o deploy do GitHub Pages falhou.')">v 09/12/2026 14:47</span>
+            onclick="alert('Versão desta build: 09/12/2026 14:47\n\nSe não for a mais recente, force o recarregamento com Ctrl+F5 ou verifique se o deploy do GitHub Pages falhou.')">v 09/12/2026 15:25</span>
       <button class="btn-sair" onclick="sair()">Sair</button>
     </div>
   </div>
@@ -738,6 +738,7 @@ tbody td{padding:11px 16px;font-size:14px}
           <button class="btn btn-outline btn-sm rel-btn active" onclick="mostrarRelatorio('vendas-periodo',this)">📅 Vendas por Período</button>
           <button class="btn btn-outline btn-sm rel-btn" onclick="mostrarRelatorio('vendas-vendedor',this)">👤 Por Vendedor</button>
           <button class="btn btn-outline btn-sm rel-btn" onclick="mostrarRelatorio('vendas-cliente',this)">🏢 Por Cliente</button>
+          <button class="btn btn-outline btn-sm rel-btn" onclick="mostrarRelatorio('curva-abc-clientes',this)">🔤 Curva ABC de Clientes</button>
           <button class="btn btn-outline btn-sm rel-btn" onclick="mostrarRelatorio('clientes-inativos',this)">😴 Clientes Inativos</button>
           <button class="btn btn-outline btn-sm rel-btn" onclick="mostrarRelatorio('vendas-produto',this)">📦 Por Produto</button>
           <button class="btn btn-outline btn-sm rel-btn" onclick="mostrarRelatorio('vendas-item',this)">🔎 Vendas por Item</button>
@@ -24562,7 +24563,7 @@ function mostrarRelatorio(tipo, btnEl){
   if(btnEl) btnEl.classList.add('active');
   // Mostrar/esconder filtros conforme o relatório
   document.getElementById('rel-filtro-vendedor-wrap').style.display =
-    ['vendas-vendedor','vendas-cliente','clientes-inativos','vendas-cidade','vendas-item'].includes(tipo) ? 'block' : 'none';
+    ['vendas-vendedor','vendas-cliente','curva-abc-clientes','clientes-inativos','vendas-cidade','vendas-item'].includes(tipo) ? 'block' : 'none';
   document.getElementById('rel-filtro-item-wrap').style.display = tipo === 'vendas-item' ? 'block' : 'none';
   if(tipo === 'vendas-item'){
     // Autocomplete só com o que já está em memória — não faz leitura extra no Firebase
@@ -24647,7 +24648,7 @@ async function gerarRelatorio(){
     const df = p.data_faturamento.split('T')[0];
     if(dataIni && df < dataIni) return false;
     if(dataFim && df > dataFim) return false;
-    if(vendedorFiltro && p.vendedor_nome !== vendedorFiltro) return false;
+    if(vendedorFiltro && tipo !== 'curva-abc-clientes' && p.vendedor_nome !== vendedorFiltro) return false;
     return true;
   });
 
@@ -24655,6 +24656,7 @@ async function gerarRelatorio(){
     case 'vendas-periodo': relVendasPeriodo(pedidos, agrupar, el); break;
     case 'vendas-vendedor': relVendasVendedor(pedidos, el); break;
     case 'vendas-cliente': relVendasCliente(pedidos, el); break;
+    case 'curva-abc-clientes': relCurvaABCClientes(pedidos, vendedorFiltro, dataIni, dataFim, el); break;
     case 'clientes-inativos': await relClientesInativos(dataIni, dataFim, vendedorFiltro, el); break;
     case 'vendas-produto': await relVendasProduto(pedidos, el, tipoProd, dataIni, dataFim); break;
     case 'vendas-item': relVendasItem(pedidos, el, dataIni, dataFim); break;
@@ -24776,6 +24778,142 @@ function relVendasCliente(pedidos, el){
     lista.map((g,i)=>[i+1,g.nome,g.qtd,g.ultima?new Date(g.ultima+'T00:00').toLocaleDateString('pt-BR'):'—',fmtMoeda(g.total)]),
     ['','TOTAL',lista.reduce((s,g)=>s+g.qtd,0),'',fmtMoeda(totalGeral)]
   );
+}
+
+// ── Curva ABC de Clientes por Vendedor ──
+// Base: pedidos FATURADOS no período (data de faturamento) — mesma leitura dos outros relatórios
+// de vendas, sem leitura extra no Firebase. O vendedor é o da CARTEIRA (cadastro do cliente, que
+// já está em memória em CLIENTES_DB); se o cliente não for achado no cadastro, usa o do pedido.
+// A curva é calculada DENTRO da carteira de cada vendedor: A = até 80% do faturamento dele,
+// B = de 80% a 95%, C = o restante.
+const ABC_LIM_A = 80, ABC_LIM_B = 95;
+let relABCClasseFiltro = '';
+
+function relCurvaABCClientes(pedidos, vendedorFiltro, dataIni, dataFim, el){
+  const porCodigo = {}, porNome = {};
+  (CLIENTES_DB||[]).forEach(c=>{
+    if(!c) return;
+    if(c.codigo!=null && c.codigo!=='') porCodigo[String(c.codigo)] = c;
+    if(c.nome) porNome[String(c.nome).trim().toUpperCase()] = c;
+  });
+  const grupos = {}; // chave = vendedor||cliente
+  pedidos.forEach(p=>{
+    const cad = (p.cliente_codigo!=null && porCodigo[String(p.cliente_codigo)]) || porNome[String(p.cliente_nome||'').trim().toUpperCase()] || null;
+    const vend = (cad && cad.vendedor_nome) || p.vendedor_nome || '(sem vendedor)';
+    if(vendedorFiltro && vend !== vendedorFiltro) return;
+    const nome = (cad && cad.nome) || p.cliente_nome || '(sem cliente)';
+    const k = vend+'||'+String(nome).trim().toUpperCase();
+    if(!grupos[k]) grupos[k] = { vendedor:vend, nome, cidade:(cad&&cad.cidade)||p.cliente_cidade||'', uf:(cad&&cad.uf)||p.cliente_uf||'', total:0, qtd:0, ultima:'' };
+    const g = grupos[k];
+    g.total += Number(p.total||0);
+    g.qtd++;
+    const df = String(p.data_faturamento||'').split('T')[0];
+    if(df > g.ultima) g.ultima = df;
+  });
+
+  // Classificação dentro de cada vendedor
+  const porVend = {};
+  Object.values(grupos).forEach(g=>{ (porVend[g.vendedor] = porVend[g.vendedor] || []).push(g); });
+  const lista = [], resumo = [];
+  Object.keys(porVend).forEach(v=>{
+    const arr = porVend[v].sort((a,b)=>b.total-a.total);
+    const tot = arr.reduce((s,g)=>s+g.total,0);
+    let acum = 0;
+    const r = { vendedor:v, total:tot, clientes:arr.length, A:0, B:0, C:0, vA:0, vB:0, vC:0, semCompra:0 };
+    arr.forEach((g,i)=>{
+      const antes = tot ? acum/tot*100 : 100;
+      acum += g.total;
+      g.pct = tot ? g.total/tot*100 : 0;
+      g.pctAcum = tot ? acum/tot*100 : 0;
+      g.classe = antes < ABC_LIM_A ? 'A' : (antes < ABC_LIM_B ? 'B' : 'C');
+      g.pos = i+1;
+      r[g.classe]++; r['v'+g.classe] += g.total;
+      lista.push(g);
+    });
+    resumo.push(r);
+  });
+  // Clientes ativos da carteira que não compraram no período (só contagem, vem da memória)
+  const compraram = new Set(lista.map(g=>g.vendedor+'||'+String(g.nome).trim().toUpperCase()));
+  (CLIENTES_DB||[]).forEach(c=>{
+    if(!c || c.inativo || !c.vendedor_nome) return;
+    if(vendedorFiltro && c.vendedor_nome !== vendedorFiltro) return;
+    if(compraram.has(c.vendedor_nome+'||'+String(c.nome||'').trim().toUpperCase())) return;
+    let r = resumo.find(x=>x.vendedor===c.vendedor_nome);
+    if(!r){ r = { vendedor:c.vendedor_nome, total:0, clientes:0, A:0, B:0, C:0, vA:0, vB:0, vC:0, semCompra:0 }; resumo.push(r); }
+    r.semCompra++;
+  });
+  resumo.sort((a,b)=>b.total-a.total);
+  const ordemVend = {}; resumo.forEach((r,i)=>ordemVend[r.vendedor]=i);
+  lista.sort((a,b)=> (ordemVend[a.vendedor]-ordemVend[b.vendedor]) || (b.total-a.total));
+
+  window._relABC = { lista, resumo, vendedorFiltro, dataIni, dataFim };
+  relABCClasseFiltro = '';
+  document.getElementById('rel-grafico-wrap').style.display = 'none';
+  renderCurvaABCClientes(el);
+}
+
+function renderCurvaABCClientes(el){
+  el = el || document.getElementById('rel-conteudo');
+  const base = window._relABC; if(!base || !el) return;
+  const { resumo, vendedorFiltro } = base;
+  const lista = relABCClasseFiltro ? base.lista.filter(g=>g.classe===relABCClasseFiltro) : base.lista;
+  relatorioCache = { tipo:'curva-abc-clientes', lista: base.lista, resumo };
+  const fd = d => d ? new Date(d+'T00:00').toLocaleDateString('pt-BR') : '—';
+  const pct = v => v.toFixed(1).replace('.',',')+'%';
+  const cor = { A:'#1e8e3e', B:'#e8a200', C:'#c8102e' };
+  const selo = c => `<span style="display:inline-block;min-width:22px;padding:2px 8px;border-radius:10px;font-weight:700;color:#fff;background:${cor[c]}">${c}</span>`;
+  if(!base.lista.length){
+    el.innerHTML = '<div style="text-align:center;color:var(--muted);padding:40px">Nenhum pedido faturado no período/vendedor escolhido.</div>';
+    return;
+  }
+  const totGeral = resumo.reduce((s,r)=>s+r.total,0);
+  const totCls = c => resumo.reduce((s,r)=>s+r[c],0);
+  const totVal = c => resumo.reduce((s,r)=>s+r['v'+c],0);
+
+  const cards = `<div style="display:flex;gap:12px;margin-bottom:16px;flex-wrap:wrap">
+    <div class="resumo-card"><strong>${fmtMoeda(totGeral)}</strong><span>Faturado no período</span></div>
+    ${['A','B','C'].map(c=>`<div class="resumo-card" style="border-left:4px solid ${cor[c]}"><strong>${totCls(c)} clientes</strong><span>Classe ${c} · ${fmtMoeda(totVal(c))}</span></div>`).join('')}
+  </div>`;
+
+  const tabResumo = vendedorFiltro ? '' :
+    `<div style="font-weight:700;margin:4px 0 8px">Resumo por vendedor (carteira)</div>` +
+    tabelaRel(
+      ['Vendedor',{label:'Faturado',align:'right'},{label:'Compraram',align:'center'},{label:'A',align:'center'},{label:'B',align:'center'},{label:'C',align:'center'},{label:'Sem compra',align:'center'}],
+      resumo.map(r=>[esc(r.vendedor), fmtMoeda(r.total), r.clientes, r.A, r.B, r.C, r.semCompra]),
+      ['TOTAL', fmtMoeda(totGeral), resumo.reduce((s,r)=>s+r.clientes,0), totCls('A'), totCls('B'), totCls('C'), resumo.reduce((s,r)=>s+r.semCompra,0)]
+    ) + '<div style="height:16px"></div>';
+
+  const btn = (c,label) => `<button class="btn btn-sm ${relABCClasseFiltro===c?'btn-primary':'btn-outline'}" onclick="relABCClasseFiltro='${c}';renderCurvaABCClientes()">${label}</button>`;
+  const filtros = `<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
+    <span style="font-size:13px;font-weight:600">Classe:</span>
+    ${btn('','Todas ('+base.lista.length+')')}${btn('A','A ('+totCls('A')+')')}${btn('B','B ('+totCls('B')+')')}${btn('C','C ('+totCls('C')+')')}
+    <span style="font-size:12px;color:var(--muted);margin-left:8px">A = até ${ABC_LIM_A}% do faturamento do vendedor · B = até ${ABC_LIM_B}% · C = restante</span>
+  </div>`;
+
+  const headers = ['#','Cliente'];
+  if(!vendedorFiltro) headers.push('Vendedor');
+  headers.push({label:'Pedidos',align:'center'},{label:'Última compra',align:'center'},{label:'Total',align:'right'},{label:'%',align:'right'},{label:'% Acum.',align:'right'},{label:'Classe',align:'center'});
+  const rows = lista.map(g=>{
+    const r = [g.pos, esc(g.nome)+(g.cidade?`<div style="font-size:11px;color:var(--muted)">${esc(g.cidade)}${g.uf?'/'+esc(g.uf):''}</div>`:'')];
+    if(!vendedorFiltro) r.push(esc(g.vendedor));
+    r.push(g.qtd, fd(g.ultima), fmtMoeda(g.total), pct(g.pct), pct(g.pctAcum), selo(g.classe));
+    return r;
+  });
+  el.innerHTML = cards + tabResumo + filtros + tabelaRel(headers, rows);
+}
+
+function exportarRelatorioExcelCurvaABC(){
+  const base = window._relABC;
+  if(!base || !base.lista.length){ toast('Nenhum dado para exportar','error'); return; }
+  const wb = XLSX.utils.book_new();
+  const r2 = v => Math.round(v*100)/100;
+  const det = base.lista.map(g=>({'Vendedor':g.vendedor,'Posição':g.pos,'Cliente':g.nome,'Cidade':g.cidade,'UF':g.uf,'Pedidos':g.qtd,'Última Compra':g.ultima,'Total':r2(g.total),'% do Vendedor':r2(g.pct),'% Acumulado':r2(g.pctAcum),'Classe':g.classe}));
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(det), 'Curva ABC');
+  const res = base.resumo.map(r=>({'Vendedor':r.vendedor,'Faturado':r2(r.total),'Clientes que compraram':r.clientes,'Clientes A':r.A,'Valor A':r2(r.vA),'Clientes B':r.B,'Valor B':r2(r.vB),'Clientes C':r.C,'Valor C':r2(r.vC),'Carteira sem compra no período':r.semCompra}));
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(res), 'Resumo por Vendedor');
+  const per = (base.dataIni||'inicio')+'_a_'+(base.dataFim||'hoje');
+  XLSX.writeFile(wb, `curva_abc_clientes_${per}.xlsx`);
+  toast('✓ Excel exportado!','success');
 }
 
 // ══════════════════════════════════════════════
@@ -28128,6 +28266,7 @@ function exportarRelatorioExcel(){
     case 'sugestao-compra': dados = lista.map(g=>({'Tipo':g.tipo||'—','Código':g.codigo,'Produto/Insumo':g.nome,'Fornecedor':g.fornecedor,'CMD':Number(g.cmd.toFixed(3)),'Lead Time (dias)':g.leadTime,'Disponível':g.disponivel,'Em Trânsito':g.emTransito,'Estoque Mínimo':g.es,'Nec. Produção':g.origem==='receita'?Number(g.necessidade.toFixed(2)):'','Ponto de Pedido':g.pontoPedido===null?'':Number(g.pontoPedido.toFixed(2)),'Cobertura (dias)':isFinite(g.cobertura)?Math.floor(g.cobertura):'','Sugestão de Compra':g.sugestao})); break;
     case 'estoque-minimo': return exportarRelatorioExcelEstoqueMinimo(lista);
     case 'vendas-item': return exportarRelatorioExcelVendasItem();
+    case 'curva-abc-clientes': return exportarRelatorioExcelCurvaABC();
     case 'diagnostico-consumo': return exportarRelatorioExcelDiagnosticoConsumo();
     case 'mrp': return exportarMRPExcel();
     case 'sugestao-jornal': dados = lista.map((g,i)=>({'#':i+1,'Código':g.codigo,'Produto':g.nome,'Qtd Vendida':g.qtd,'Disponível':g.disponivel,'Em Trânsito':g.emTransito?'Sim':'Não'})); break;
