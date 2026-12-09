@@ -360,7 +360,7 @@ tbody td{padding:11px 16px;font-size:14px}
            navegador está servindo cache. Atualizado a cada entrega. -->
       <span id="build-stamp" title="Versão publicada — se não bater com a última entrega, o GitHub Pages não publicou ou o navegador está com cache antigo"
             style="font-size:11px;font-weight:600;color:rgba(255,255,255,.85);background:rgba(255,255,255,.12);padding:3px 9px;border-radius:20px;margin:0 4px;white-space:nowrap;cursor:help"
-            onclick="alert('Versão desta build: 09/12/2026 14:20\n\nSe não for a mais recente, force o recarregamento com Ctrl+F5 ou verifique se o deploy do GitHub Pages falhou.')">v 09/12/2026 14:20</span>
+            onclick="alert('Versão desta build: 09/12/2026 14:47\n\nSe não for a mais recente, force o recarregamento com Ctrl+F5 ou verifique se o deploy do GitHub Pages falhou.')">v 09/12/2026 14:47</span>
       <button class="btn-sair" onclick="sair()">Sair</button>
     </div>
   </div>
@@ -31716,6 +31716,12 @@ function ppHorasUteis(t1, t2){
   return h;
 }
 function ppTemReceita(c){ return !!(RECEITAS_DB[c] && (RECEITAS_DB[c].itens||[]).length); }
+// Entra no plano: tem receita e NÃO é "Produto Acabado" (item que já vem pronto do fornecedor)
+function ppEntraNoPlano(c){
+  if(!ppTemReceita(c)) return false;
+  const p = PRODUTOS_DB.find(x => x.codigo === c);
+  return !(p && p.categoria === 'Produto Acabado');
+}
 // Capacidade de um produto em peças por dia (equipe toda): manual > histórico > padrão.
 function ppCap(c){
   const m = Number(PP_CFG.cap_manual?.[c] || 0);
@@ -31844,7 +31850,7 @@ function ppCalcular(dados){
     const num = normalizarPedidoOP(p.numero);
     const nec = {};
     (p.itens||[]).forEach(it => {
-      if(!it.codigo || it.separado || !ppTemReceita(it.codigo)) return;
+      if(!it.codigo || it.separado || !ppEntraNoPlano(it.codigo)) return;
       nec[it.codigo] = (nec[it.codigo]||0) + (Number(it.qtd)||0);
     });
     const doPed = opsPed[num] || {};
@@ -31946,7 +31952,7 @@ function ppCalcular(dados){
   const venda = PP_BASE?.venda || {};
   const extraRepo = {};
   const projetado = c => getLivre(c) + (opsPool[c]||0) + (extraRepo[c]||0);
-  const cands = Object.keys(RECEITAS_DB).filter(c => ppTemReceita(c) && prodMap[c] && String(prodMap[c].localizacao||'').trim() && (venda[c]||0) > 0);
+  const cands = Object.keys(RECEITAS_DB).filter(c => ppEntraNoPlano(c) && prodMap[c] && String(prodMap[c].localizacao||'').trim() && (venda[c]||0) > 0);
   const alvoDias = Math.max(1, Number(PP_CFG.estoque_dias)||10);
   const etapas = [...new Set([3, 6, alvoDias].filter(n => n <= alvoDias))].sort((a,b)=>a-b);
   const repoSemInsumo = {};
@@ -32152,7 +32158,7 @@ function ppDesenhar(){
 
   el.innerHTML = cards + blocoHoje + blocoProx + blocoPedidos + blocoRepoIns +
     `<div style="font-size:11px;color:var(--muted);margin-top:18px;line-height:1.6">
-      Entram só pedidos Aprovados e Em Separação. Regras: prazo de ${PP_CFG.prazo_dias} dias úteis após a digitação (seg–sex, sem feriados); pedido com menos de 1 dia de folga passa na frente;
+      Entram só pedidos Aprovados e Em Separação e só produtos com receita que não sejam "Produto Acabado". Regras: prazo de ${PP_CFG.prazo_dias} dias úteis após a digitação (seg–sex, sem feriados); pedido com menos de 1 dia de folga passa na frente;
       os demais vão do que fica pronto mais rápido para o mais demorado. Reposição: itens com localização, até ${PP_CFG.estoque_dias} dias de venda
       (média dos últimos ${PP_DIAS_VENDA} dias), só com a capacidade que sobra.
       Histórico calculado em ${base.ts ? new Date(base.ts).toLocaleString('pt-BR') : '—'}${base.por ? ' por ' + esc(base.por) : ''}.
@@ -32247,7 +32253,7 @@ function ppAbrirConfig(){
   const usados = new Set();
   PP_RES.linhas.forEach(l => usados.add(l.codigo));
   PP_RES.ordemPedidos.concat(PP_RES.bloqueados).forEach(p => Object.keys(p.nec).forEach(c => usados.add(c)));
-  const codigos = Object.keys(RECEITAS_DB).filter(c => ppTemReceita(c) && PRODUTOS_DB.some(p => p.codigo === c));
+  const codigos = Object.keys(RECEITAS_DB).filter(c => ppEntraNoPlano(c) && PRODUTOS_DB.some(p => p.codigo === c));
   codigos.sort((a,b) => (usados.has(b)?1:0) - (usados.has(a)?1:0) || (venda[b]||0) - (venda[a]||0) || a.localeCompare(b));
   const f = (id, rot, val, extra) => `<div class="form-group"><label>${rot}</label><input type="number" id="${id}" value="${val}" ${extra||''}></div>`;
   document.getElementById('pp-config-conteudo').innerHTML = `
