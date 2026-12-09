@@ -360,7 +360,7 @@ tbody td{padding:11px 16px;font-size:14px}
            navegador está servindo cache. Atualizado a cada entrega. -->
       <span id="build-stamp" title="Versão publicada — se não bater com a última entrega, o GitHub Pages não publicou ou o navegador está com cache antigo"
             style="font-size:11px;font-weight:600;color:rgba(255,255,255,.85);background:rgba(255,255,255,.12);padding:3px 9px;border-radius:20px;margin:0 4px;white-space:nowrap;cursor:help"
-            onclick="alert('Versão desta build: 09/12/2026 13:39\n\nSe não for a mais recente, force o recarregamento com Ctrl+F5 ou verifique se o deploy do GitHub Pages falhou.')">v 09/12/2026 13:39</span>
+            onclick="alert('Versão desta build: 09/12/2026 14:20\n\nSe não for a mais recente, force o recarregamento com Ctrl+F5 ou verifique se o deploy do GitHub Pages falhou.')">v 09/12/2026 14:20</span>
       <button class="btn-sair" onclick="sair()">Sair</button>
     </div>
   </div>
@@ -31661,7 +31661,7 @@ async function impIrParaPedido(id){
 
 // ══════════════════════════════════════════════
 // ══ PLANO DE PRODUÇÃO DO DIA (só admin — em teste) ══
-// Monta a lista do que produzir hoje a partir de: pedidos em aberto (AA/EA/AP/EX),
+// Monta a lista do que produzir hoje a partir de: pedidos Aprovados e Em Separação (AP/EX),
 // estoque do acabado, OPs já abertas, estoque de insumos e capacidade de cada produto.
 // Ordem: 1) pedidos que correm risco de passar do prazo (5 dias úteis da digitação);
 // 2) os demais pedidos, do que fica pronto mais rápido para o mais demorado;
@@ -31670,7 +31670,7 @@ async function impIrParaPedido(id){
 // guardadas em plano_producao/base (nó pequeno). Na abertura normal da tela só lê
 // pedidos em aberto (por status), OPs abertas (por status), produtos, insumos e 2 nós pequenos.
 // ══════════════════════════════════════════════
-const PP_CFG_PADRAO = { prazo_dias:5, estoque_dias:10, hora_ini:7, hora_fim:17, pessoas:2, cap_padrao:50, cap_manual:{} };
+const PP_CFG_PADRAO = { prazo_dias:5, estoque_dias:10, hora_ini:7, hora_fim:18, pessoas:2, cap_padrao:50, cap_manual:{} };
 const PP_DIAS_VENDA = 90;              // janela da venda média
 const PP_DIAS_OPS = 180;               // janela das OPs concluídas usadas na capacidade
 const PP_HORIZONTE_REPOSICAO = 3;      // reposição de estoque só ocupa os 3 primeiros dias da previsão
@@ -31795,7 +31795,7 @@ async function ppCarregar(forcarBase, aviso){
   aviso && aviso('Lendo pedidos em aberto, estoque e OPs…');
   await Promise.all([carregarProdutosFirebase(), carregarInsumosFirebase()]);
   const [pedidos, snapP, snapE] = await Promise.all([
-    buscarPedidosPorStatus(['AA','EA','AP','EX']),
+    buscarPedidosPorStatus(['AP','EX']),
     db.ref('ordens_producao').orderByChild('status').equalTo('pendente').once('value'),
     db.ref('ordens_producao').orderByChild('status').equalTo('em_producao').once('value')
   ]);
@@ -31813,7 +31813,7 @@ function ppCalcular(dados){
   const receitaReal = c => (RECEITAS_DB[c]?.itens||[]).filter(ri => (Number(ri.qtd)||0) > 0 && insMap[K(ri.codigo)]?.categoria !== 'Embalagens');
   const nomeProd = c => prodMap[c]?.nome || c;
 
-  const abertos = dados.pedidos.filter(p => ['AA','EA','AP','EX'].includes(p.status));
+  const abertos = dados.pedidos.filter(p => ['AP','EX'].includes(p.status));
   const numsAbertos = new Set(abertos.map(p => normalizarPedidoOP(p.numero)));
 
   // Itens já separados continuam no estoque físico até a bipagem: não ficam livres para outro pedido
@@ -32152,7 +32152,7 @@ function ppDesenhar(){
 
   el.innerHTML = cards + blocoHoje + blocoProx + blocoPedidos + blocoRepoIns +
     `<div style="font-size:11px;color:var(--muted);margin-top:18px;line-height:1.6">
-      Regras: prazo de ${PP_CFG.prazo_dias} dias úteis após a digitação (seg–sex, sem feriados); pedido com menos de 1 dia de folga passa na frente;
+      Entram só pedidos Aprovados e Em Separação. Regras: prazo de ${PP_CFG.prazo_dias} dias úteis após a digitação (seg–sex, sem feriados); pedido com menos de 1 dia de folga passa na frente;
       os demais vão do que fica pronto mais rápido para o mais demorado. Reposição: itens com localização, até ${PP_CFG.estoque_dias} dias de venda
       (média dos últimos ${PP_DIAS_VENDA} dias), só com a capacidade que sobra.
       Histórico calculado em ${base.ts ? new Date(base.ts).toLocaleString('pt-BR') : '—'}${base.por ? ' por ' + esc(base.por) : ''}.
