@@ -366,7 +366,7 @@ tbody td{padding:11px 16px;font-size:14px}
            navegador está servindo cache. Atualizado a cada entrega. -->
       <span id="build-stamp" title="Versão publicada — se não bater com a última entrega, o GitHub Pages não publicou ou o navegador está com cache antigo"
             style="font-size:11px;font-weight:600;color:rgba(255,255,255,.85);background:rgba(255,255,255,.12);padding:3px 9px;border-radius:20px;margin:0 4px;white-space:nowrap;cursor:help"
-            onclick="alert('Versão desta build: 10/12/2026 13:56\n\nSe não for a mais recente, force o recarregamento com Ctrl+F5 ou verifique se o deploy do GitHub Pages falhou.')">v 10/12/2026 13:56</span>
+            onclick="alert('Versão desta build: 10/12/2026 17:10\n\nSe não for a mais recente, force o recarregamento com Ctrl+F5 ou verifique se o deploy do GitHub Pages falhou.')">v 10/12/2026 17:10</span>
       <button class="btn-sair" onclick="sair()">Sair</button>
     </div>
   </div>
@@ -11064,6 +11064,7 @@ async function verDetalheOP(key){
         <input type="number" id="op-qtd-concluir" value="${op.qtd_solicitada}" min="1" max="${op.qtd_solicitada}">
       </div></div>
       <button class="btn btn-primary" onclick="concluirOP('${key}')" style="width:100%;margin-bottom:8px">✅ Concluir e Dar Baixa nos Insumos</button>
+      ${(usuarioLogado && usuarioLogado.admin && !op.conclusao_lock) ? `<button class="btn btn-outline" style="width:100%;color:#6b7280;border-color:#9ca3af;margin-bottom:8px" onclick="voltarOPParaPendente('${key}')">↩ Voltar para Pendente (iniciada por engano)</button>` : ''}
       <button class="btn btn-outline" style="width:100%;color:#d97706;border-color:#d97706;margin-bottom:8px" onclick="abrirModalDefeito('${key}','${op.numero}')">⚠️ Registrar Peça com Defeito</button>
       <button class="btn btn-outline btn-sm" style="width:100%;${op.urgente?'border-color:#dc2626;color:#dc2626;background:#fff5f5':''}" onclick="toggleUrgenteOP('${key}',${!!op.urgente})">
         ${op.urgente?'🔴 Remover Urgência':'🔴 Marcar como Urgente'}
@@ -11143,12 +11144,77 @@ function recalcularReceitaDetalheOP(key, novaQtd){
   });
 }
 
+// Confere, direto do Firebase (nunca do cache), se há insumo para produzir a quantidade da OP.
+// Devolve a lista do que falta (vazia = tem tudo).
+async function faltaInsumosOP(op, qtd){
+  const faltas = [];
+  for(const item of (op.receita||[])){
+    const precisa = Number(item.qtd||0) * qtd;
+    if(precisa <= 0) continue;
+    const memIns = INSUMOS_DB.find(x => String(x.codigo||'').toUpperCase() === String(item.codigo||'').toUpperCase());
+    const insumoKey = await resolverChaveInsumo(item.codigo, item.key || memIns?.key);
+    if(!insumoKey){ faltas.push(`${item.codigo} — ${item.nome||''}: não cadastrado como insumo (precisa ${precisa})`); continue; }
+    const snap = await db.ref('insumos/'+insumoKey+'/estoque_atual').once('value');
+    const tem = Number(snap.val()||0);
+    if(tem < precisa) faltas.push(`${item.codigo} — ${memIns?.nome||item.nome||''}: tem ${tem}, precisa ${precisa}, faltam ${precisa - tem}`);
+  }
+  return faltas;
+}
+
+// Admin: devolve para Pendente uma OP iniciada por engano (ainda não concluída).
+// Iniciar não mexe em estoque, então voltar também não mexe. Depois dá para cancelar normalmente.
+async function voltarOPParaPendente(key){
+  if(!usuarioLogado || !usuarioLogado.admin){ toast('Acesso restrito a administradores','error'); return; }
+  const snapOP = await db.ref('ordens_producao/'+key).once('value');
+  if(!snapOP.exists()){ toast('Esta OP não existe mais.','error'); fecharModal('modal-op-detalhe'); await renderProducao(); return; }
+  const op = snapOP.val();
+  if(op.status !== 'em_producao' || op.conclusao_lock){ toast('Só dá para voltar OP que está Em Produção e sem conclusão em andamento.','error'); fecharModal('modal-op-detalhe'); await renderProducao(); return; }
+  const ok = await confirmCustom(`Voltar a OP #${op.numero} (${op.produto_nome}) para PENDENTE?\n\nO estoque não é alterado (nada foi baixado ao iniciar). O responsável e a hora de início serão apagados. Depois você pode cancelar a OP.`, 'Voltar para Pendente');
+  if(!ok) return;
+  const quem = usuarioLogado?.nome || usuarioLogado?.usuario || '?';
+  const res = await db.ref('ordens_producao/'+key).transaction(cur => {
+    if(cur === null) return cur;                                      // servidor devolve o valor real e roda de novo
+    if(cur.status !== 'em_producao' || cur.conclusao_lock) return;    // aborta
+    const hist = Array.isArray(cur.voltou_pendente) ? cur.voltou_pendente : [];
+    hist.push({ por: quem, ts: agoraTs(), responsavel_anterior: cur.responsavel_producao || null, iniciada_em: cur.ts_iniciada || null });
+    cur.voltou_pendente = hist;
+    cur.status = 'pendente';
+    cur.responsavel_producao = null;
+    cur.ts_iniciada = null;
+    return cur;
+  });
+  fecharModal('modal-op-detalhe');
+  await renderProducao();
+  if(!res.committed || !res.snapshot.exists() || res.snapshot.val().status !== 'pendente'){
+    toast('A OP foi alterada por outro usuário — nada foi feito.','error'); return;
+  }
+  toast(`✓ OP #${op.numero} voltou para Pendente`,'success');
+}
+
 async function salvarQtdEIniciar(key){
   if(!temPermissaoEditar('producao')){ toast('Acesso restrito — sem permissão de edição nesta área','error'); return; }
   const novaQtd = Number(document.getElementById('op-qtd-editar').value) || 0;
   if(novaQtd <= 0){ toast('Quantidade deve ser maior que zero','error'); return; }
   const responsavelProducao = document.getElementById('op-responsavel-producao').value.trim();
   if(!responsavelProducao){ toast('Informe o nome do responsável pela produção','error'); return; }
+  // Confere insumo antes de iniciar: produção é bloqueada; admin recebe aviso e pode seguir.
+  {
+    const opMem = OPS_DB.find(o=>o.key===key);
+    if(opMem){
+      let faltas = [];
+      try { faltas = await faltaInsumosOP(opMem, novaQtd); } catch(e){ faltas = []; }
+      if(faltas.length){
+        const lista = faltas.join('\n');
+        if(usuarioLogado && usuarioLogado.admin){
+          const seguir = await confirmCustom(`⚠️ Falta insumo para produzir ${novaQtd}x ${opMem.produto_nome}:\n\n${lista}\n\nIniciar mesmo assim?`, 'Iniciar mesmo assim');
+          if(!seguir) return;
+        } else {
+          alert(`⛔ Não dá para iniciar a OP #${opMem.numero}: falta insumo.\n\n${lista}\n\nAvise o administrador.`);
+          return;
+        }
+      }
+    }
+  }
   // Só inicia se, no Firebase, a OP ainda estiver pendente. Sem essa checagem, uma tela desatualizada
   // podia "reabrir" como Em Produção uma OP que outro usuário já concluiu — e ela seria concluída (e baixada) de novo.
   const res = await db.ref('ordens_producao/'+key).transaction(cur => {
