@@ -366,7 +366,7 @@ tbody td{padding:11px 16px;font-size:14px}
            navegador está servindo cache. Atualizado a cada entrega. -->
       <span id="build-stamp" title="Versão publicada — se não bater com a última entrega, o GitHub Pages não publicou ou o navegador está com cache antigo"
             style="font-size:11px;font-weight:600;color:rgba(255,255,255,.85);background:rgba(255,255,255,.12);padding:3px 9px;border-radius:20px;margin:0 4px;white-space:nowrap;cursor:help"
-            onclick="alert('Versão desta build: 11/12/2026 12:05\n\nSe não for a mais recente, force o recarregamento com Ctrl+F5 ou verifique se o deploy do GitHub Pages falhou.')">v 11/12/2026 12:05</span>
+            onclick="alert('Versão desta build: 11/12/2026 14:40\n\nSe não for a mais recente, force o recarregamento com Ctrl+F5 ou verifique se o deploy do GitHub Pages falhou.')">v 11/12/2026 14:40</span>
       <button class="btn-sair" onclick="sair()">Sair</button>
     </div>
   </div>
@@ -11037,6 +11037,7 @@ async function verDetalheOP(key){
       <input type="number" id="op-qtd-editar" value="${op.qtd_solicitada}" min="1"
         oninput="recalcularReceitaDetalheOP('${key}', this.value)"
         style="width:100%;font-family:'DM Sans',sans-serif;font-weight:700;font-size:22px;border:1px solid var(--border);border-radius:6px;padding:4px 8px;margin-top:2px">
+      <button class="btn btn-outline btn-sm" style="width:100%;margin-top:6px" onclick="salvarQtdOP('${key}')">💾 Salvar quantidade</button>
     </div>`;
     acoes = `
       <div class="form-row single"><div class="form-group">
@@ -11108,6 +11109,7 @@ async function verDetalheOP(key){
       📅 Criada em: <strong>${op.ts_criacao?new Date(op.ts_criacao).toLocaleString('pt-BR'):'—'}</strong><br>
       ▶️ Iniciada em: <strong>${op.ts_iniciada?new Date(op.ts_iniciada).toLocaleString('pt-BR'):'—'}</strong><br>
       ✅ Concluída em: <strong>${op.ts_conclusao?new Date(op.ts_conclusao).toLocaleString('pt-BR'):'—'}</strong>
+      ${(Array.isArray(op.qtd_alterada) ? op.qtd_alterada : []).map(h => `<br>✏️ Quantidade ${h.de} → ${h.para} por <strong>${esc(h.por||'?')}</strong> em ${new Date(h.ts).toLocaleString('pt-BR')}`).join('')}
     </div>
     <div class="dashboard-cards" style="margin-bottom:16px">
       <div class="dash-card"><div class="dash-card-label">Código</div><div class="dash-card-value" style="font-size:16px">${op.produto_codigo}</div></div>
@@ -11189,6 +11191,38 @@ async function voltarOPParaPendente(key){
     toast('A OP foi alterada por outro usuário — nada foi feito.','error'); return;
   }
   toast(`✓ OP #${op.numero} voltou para Pendente`,'success');
+}
+
+// Salva só a nova quantidade da OP pendente, sem iniciar. Fica registrado na OP (quem, quando, de/para).
+async function salvarQtdOP(key){
+  if(!temPermissaoEditar('producao') || opNaoLanca()){ toast('Acesso restrito — sem permissão para alterar a quantidade da OP','error'); return; }
+  const novaQtd = Math.floor(Number(document.getElementById('op-qtd-editar').value) || 0);
+  if(novaQtd <= 0){ toast('Quantidade deve ser maior que zero','error'); return; }
+  const quem = usuarioLogado?.nome || usuarioLogado?.usuario || '?';
+  let antes = null;
+  const res = await db.ref('ordens_producao/'+key).transaction(cur => {
+    if(cur === null) return cur;               // servidor devolve o valor real e roda de novo
+    if(cur.status !== 'pendente') return;      // aborta: só OP pendente
+    antes = Number(cur.qtd_solicitada) || 0;
+    if(antes === novaQtd) return;              // nada mudou
+    const hist = Array.isArray(cur.qtd_alterada) ? cur.qtd_alterada : [];
+    hist.push({ por: quem, ts: agoraTs(), de: antes, para: novaQtd });
+    cur.qtd_alterada = hist;
+    cur.qtd_solicitada = novaQtd;
+    return cur;
+  });
+  if(res.committed && res.snapshot.exists() && res.snapshot.val().status === 'pendente' && Number(res.snapshot.val().qtd_solicitada) === novaQtd){
+    fecharModal('modal-op-detalhe');
+    await renderProducao();
+    toast(`✓ Quantidade da OP alterada de ${antes} para ${novaQtd}`,'success');
+    return;
+  }
+  if(res.snapshot.exists() && res.snapshot.val().status === 'pendente' && Number(res.snapshot.val().qtd_solicitada) === novaQtd){
+    toast('A quantidade já é essa — nada mudou.','info'); return;
+  }
+  fecharModal('modal-op-detalhe');
+  await renderProducao();
+  toast('Esta OP já foi iniciada, concluída ou cancelada por outro usuário — a lista foi atualizada.','error');
 }
 
 async function salvarQtdEIniciar(key){
