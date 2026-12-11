@@ -366,7 +366,7 @@ tbody td{padding:11px 16px;font-size:14px}
            navegador está servindo cache. Atualizado a cada entrega. -->
       <span id="build-stamp" title="Versão publicada — se não bater com a última entrega, o GitHub Pages não publicou ou o navegador está com cache antigo"
             style="font-size:11px;font-weight:600;color:rgba(255,255,255,.85);background:rgba(255,255,255,.12);padding:3px 9px;border-radius:20px;margin:0 4px;white-space:nowrap;cursor:help"
-            onclick="alert('Versão desta build: 11/12/2026 09:40\n\nSe não for a mais recente, force o recarregamento com Ctrl+F5 ou verifique se o deploy do GitHub Pages falhou.')">v 11/12/2026 09:40</span>
+            onclick="alert('Versão desta build: 11/12/2026 12:05\n\nSe não for a mais recente, force o recarregamento com Ctrl+F5 ou verifique se o deploy do GitHub Pages falhou.')">v 11/12/2026 12:05</span>
       <button class="btn-sair" onclick="sair()">Sair</button>
     </div>
   </div>
@@ -32131,9 +32131,18 @@ function ppCalcular(dados){
   const ordemPedidos = [];
   while(pend.length){
     let melhor = null, mAval = null, mChave = null;
+    // Insumo que não dá para todos fica reservado para os pedidos mais antigos:
+    // um pedido só entra se o insumo cobrir ele DEPOIS do que os mais antigos precisam.
+    const tsP = x => new Date(x.data).getTime() || 0;
+    const porData = pend.slice().sort((a,b) => tsP(a) - tsP(b) || String(a.num).localeCompare(String(b.num)));
+    const avals = new Map(porData.map(p => [p, avaliar(p)]));
+    const reservaAntes = new Map(); const acumRes = {};
+    porData.forEach(p => { reservaAntes.set(p, Object.assign({}, acumRes)); const n = avals.get(p).insNec; Object.keys(n).forEach(k => { acumRes[k] = (acumRes[k]||0) + n[k]; }); });
     for(const p of pend){
-      const a = avaliar(p);
+      const a = avals.get(p);
       if(a.faltaIns.length) continue;
+      const res = reservaAntes.get(p);
+      if(Object.keys(a.insNec).some(k => a.insNec[k] > (insEst[k]||0) - (res[k]||0) + 1e-9)) continue;
       const folga = p.diasRest - (cursor + a.esf);
       const chave = folga < 1 ? [0, folga, 0] : [1, a.esf, new Date(p.data).getTime() || 0];
       if(!melhor || comparar(chave, mChave) < 0){ melhor = p; mAval = a; mChave = chave; }
@@ -32158,13 +32167,35 @@ function ppCalcular(dados){
     p.bloqueado = true; p.faltaIns = a.faltaIns; p.prodFalta = a.prod;
     consumirEstoque(p);
   });
+  // Mesmo travado, o pedido recebe o que já dá para produzir (do mais antigo para o mais novo),
+  // inclusive parcial quando o insumo não cobre tudo. O que sobrar fica como pendência do pedido
+  // e o item NÃO entra na reposição de estoque enquanto houver pedido esperando por ele.
+  const pendPedido = {};
+  bloqueados.forEach(p => {
+    p.prodParcial = {}; p.aindaFalta = {};
+    let fim = null;
+    Object.keys(p.prodFalta || {}).forEach(c => {
+      const precisa = p.prodFalta[c];
+      let maxIns = Infinity;
+      receitaReal(c).forEach(ri => { const k = K(ri.codigo); maxIns = Math.min(maxIns, Math.floor(Math.max(0, insEst[k]||0) / Number(ri.qtd) + 1e-9)); });
+      const q = Math.max(0, Math.min(precisa, maxIns));
+      if(q > 0){
+        receitaReal(c).forEach(ri => { const k = K(ri.codigo); insEst[k] = (insEst[k]||0) - Number(ri.qtd)*q; });
+        const d = agendar(c, q, 'pedido', p);
+        if(d !== null) fim = fim === null ? d : Math.max(fim, d);
+        p.prodParcial[c] = q;
+      }
+      if(precisa - q > 0){ p.aindaFalta[c] = precisa - q; pendPedido[c] = (pendPedido[c]||0) + (precisa - q); }
+    });
+    p.fimParcial = fim;
+  });
 
   // 3) Reposição de estoque: itens com localização, receita e venda nos últimos 90 dias.
   // Sobe todos por etapas (3, 6, ... dias de cobertura) para um item não tomar o dia inteiro.
   const venda = PP_BASE?.venda || {};
   const extraRepo = {};
   const projetado = c => getLivre(c) + (opsPool[c]||0) + (extraRepo[c]||0);
-  const cands = Object.keys(RECEITAS_DB).filter(c => ppEntraNoPlano(c) && prodMap[c] && String(prodMap[c].localizacao||'').trim() && (venda[c]||0) > 0);
+  const cands = Object.keys(RECEITAS_DB).filter(c => ppEntraNoPlano(c) && prodMap[c] && String(prodMap[c].localizacao||'').trim() && (venda[c]||0) > 0 && !(pendPedido[c] > 0));
   const alvoDias = Math.max(1, Number(PP_CFG.estoque_dias)||10);
   const etapas = [...new Set([3, 6, alvoDias].filter(n => n <= alvoDias))].sort((a,b)=>a-b);
   const repoSemInsumo = {};
@@ -32350,6 +32381,7 @@ function ppDesenhar(){
       const p = l.pedido;
       destino = `<strong>Pedido ${esc(p.num)}</strong> — ${esc(p.cliente)}`;
       motivo = (p.urgente ? ppBadge('🔴 prioridade de prazo', '#b91c1c', '#fee2e2') + ' ' : '') + ppTextoPrazo(p) +
+        (p.bloqueado ? ' ' + ppBadge(p.aindaFalta && p.aindaFalta[l.codigo] ? `⛔ parcial — faltam ${p.aindaFalta[l.codigo]} un (insumo)` : '⛔ pedido aguarda insumo de outro item', '#b91c1c', '#fee2e2') : '') +
         (p.fimDia === l.dia ? ' ' + ppBadge(l.dia === 0 ? 'libera o pedido hoje' : 'libera o pedido neste dia', '#166534', '#dcfce7') : '');
     } else {
       destino = '<strong>📦 Estoque</strong>';
@@ -32383,7 +32415,8 @@ function ppDesenhar(){
   const pedHtml = p => {
     let det = '';
     if(p.bloqueado){
-      det = p.faltaIns.map(f => `<div style="font-size:12px;margin-top:4px">⛔ <strong>${esc(f.codigo)}</strong> ${esc(f.nome)} — precisa ${Math.ceil(f.precisa).toLocaleString('pt-BR')}, livre ${Math.floor(f.tem).toLocaleString('pt-BR')}${f.cadastrado?'':' <span style="color:#dc2626">(não cadastrado como insumo)</span>'}<br><span style="color:var(--muted)">${ppTextoACaminho(f.codigo)}</span></div>`).join('');
+      const pp = Object.keys(p.prodParcial||{});
+      det = (pp.length ? `<div style="font-size:12px;margin-top:4px;color:#1e40af">🏭 Programado mesmo assim: ${pp.map(c => esc(c)+' '+p.prodParcial[c]+' un'+(p.aindaFalta?.[c] ? ' (faltam '+p.aindaFalta[c]+')' : '')).join(', ')}${p.fimParcial !== null && p.fimParcial !== undefined ? ' · pronto '+(p.fimParcial === 0 ? 'hoje' : ppFmtDM(ppDataDoDia(p.fimParcial))) : ''}</div>` : '') + p.faltaIns.map(f => `<div style="font-size:12px;margin-top:4px">⛔ <strong>${esc(f.codigo)}</strong> ${esc(f.nome)} — precisa ${Math.ceil(f.precisa).toLocaleString('pt-BR')}, livre ${Math.floor(f.tem).toLocaleString('pt-BR')}${f.cadastrado?'':' <span style="color:#dc2626">(não cadastrado como insumo)</span>'}<br><span style="color:var(--muted)">${ppTextoACaminho(f.codigo)}</span></div>`).join('');
     } else if(p.esforco > 0){
       det = `<div style="font-size:12px;color:var(--muted);margin-top:4px">Produção: ${Object.keys(p.nec).map(c=>esc(c)).join(', ')} · ≈ ${pct(p.esforco)} de um dia</div>`;
     }
@@ -32404,7 +32437,7 @@ function ppDesenhar(){
   el.innerHTML = cards + blocoHoje + blocoProx + blocoPedidos + blocoRepoIns +
     `<div style="font-size:11px;color:var(--muted);margin-top:18px;line-height:1.6">
       Entram só pedidos Aprovados e Em Separação e só produtos com receita que não sejam "Produto Acabado". Regras: prazo de ${PP_CFG.prazo_dias} dias úteis após a digitação (seg–sex, sem feriados); pedido com menos de 1 dia de folga passa na frente;
-      os demais vão do que fica pronto mais rápido para o mais demorado. Reposição: itens com localização, até ${PP_CFG.estoque_dias} dias de venda
+      os demais vão do que fica pronto mais rápido para o mais demorado. Pedido aguardando insumo recebe o que já dá para produzir (o mais antigo primeiro, mesmo que parcial). Reposição (só de item sem pedido esperando): itens com localização, até ${PP_CFG.estoque_dias} dias de venda
       (média dos últimos ${PP_DIAS_VENDA} dias), só com a capacidade que sobra.
       Histórico calculado em ${base.ts ? new Date(base.ts).toLocaleString('pt-BR') : '—'}${base.por ? ' por ' + esc(base.por) : ''}.
     </div>`;
