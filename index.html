@@ -366,7 +366,7 @@ tbody td{padding:11px 16px;font-size:14px}
            navegador está servindo cache. Atualizado a cada entrega. -->
       <span id="build-stamp" title="Versão publicada — se não bater com a última entrega, o GitHub Pages não publicou ou o navegador está com cache antigo"
             style="font-size:11px;font-weight:600;color:rgba(255,255,255,.85);background:rgba(255,255,255,.12);padding:3px 9px;border-radius:20px;margin:0 4px;white-space:nowrap;cursor:help"
-            onclick="alert('Versão desta build: 10/12/2026 17:10\n\nSe não for a mais recente, force o recarregamento com Ctrl+F5 ou verifique se o deploy do GitHub Pages falhou.')">v 10/12/2026 17:10</span>
+            onclick="alert('Versão desta build: 11/12/2026 09:40\n\nSe não for a mais recente, force o recarregamento com Ctrl+F5 ou verifique se o deploy do GitHub Pages falhou.')">v 11/12/2026 09:40</span>
       <button class="btn-sair" onclick="sair()">Sair</button>
     </div>
   </div>
@@ -32054,6 +32054,7 @@ function ppCalcular(dados){
     if(num && numsAbertos.has(num)){ opsPed[num] = opsPed[num] || {}; opsPed[num][c] = (opsPed[num][c]||0) + rest; }
     else opsPool[c] = (opsPool[c]||0) + rest;
   });
+  const insLivreOps = Object.assign({}, insEst);   // estoque de insumo livre depois das OPs já abertas (para mostrar na tela)
 
   // Necessidade de cada pedido (só produtos com receita e itens ainda não separados)
   const lista = [];
@@ -32216,7 +32217,7 @@ function ppCalcular(dados){
 
   return {
     ts: dados.ts, dia0, cargaOps, linhas: final, ordemPedidos, semNecessidade, bloqueados,
-    repoSemInsumo, opsAbertas: dados.ops.length, opsKeys: dados.ops.map(o => o.key),
+    repoSemInsumo, opsAbertas: dados.ops.length, opsKeys: dados.ops.map(o => o.key), insLivreOps,
     totalDias: Math.ceil(cursor - 1e-9)
   };
 }
@@ -32267,6 +32268,39 @@ async function renderPlanoProducao(forcarBase){
     console.error('[Plano de produção]', e);
     el.innerHTML = `<div style="padding:32px;text-align:center;color:#dc2626">Erro ao montar o plano: ${esc(e.message||String(e))}</div>`;
   } finally { ppCarregando = false; }
+}
+
+// Estoque atual do acabado e dos insumos da receita, e quanto dá para produzir com o insumo livre.
+// Usa só o que já está em memória (nenhuma leitura extra no Firebase).
+function ppInfoEstoque(c){
+  const K = x => String(x||'').toUpperCase();
+  const prod = PRODUTOS_DB.find(p => p.codigo === c);
+  const insMap = {}; INSUMOS_DB.forEach(i => { insMap[K(i.codigo)] = i; });
+  const livreOps = PP_RES?.insLivreOps || {};
+  const ins = (RECEITAS_DB[c]?.itens||[])
+    .filter(ri => (Number(ri.qtd)||0) > 0 && insMap[K(ri.codigo)]?.categoria !== 'Embalagens')
+    .map(ri => {
+      const k = K(ri.codigo);
+      const fis = Number(insMap[k]?.estoque_atual||0);
+      const livre = Math.max(0, k in livreOps ? livreOps[k] : fis);
+      return { k, por: Number(ri.qtd), fis, livre, pode: Math.floor(livre / Number(ri.qtd) + 1e-9) };
+    });
+  const max = ins.length ? Math.min(...ins.map(i => i.pode)) : null;
+  return { acabado: Number(prod?.quantidade||0), ins, max };
+}
+function ppHtmlEstoque(c, i, qtd){
+  const e = ppInfoEstoque(c);
+  const n = v => Math.floor(v).toLocaleString('pt-BR');
+  let h = `📦 acabado: <strong>${n(e.acabado)}</strong>`;
+  if(e.ins.length){
+    h += ' · ' + e.ins.map(x => {
+      const res = x.fis - x.livre;
+      return `insumo ${esc(x.k)}: <strong>${n(x.fis)}</strong>` + (res > 0.5 ? ` <span title="Reservado para OPs já abertas">(${n(res)} em OP)</span>` : '') + (x.por !== 1 ? ` <span title="Quantidade por peça">×${String(x.por).replace('.',',')}</span>` : '');
+    }).join(' · ');
+    const falta = qtd > e.max;
+    h += ` → <span id="pp-max-${i}" data-max="${e.max}" style="${falta?'color:#dc2626;font-weight:700':'color:#166534;font-weight:600'}">dá p/ produzir ${n(e.max)}</span>`;
+  }
+  return `<span style="font-size:11px;color:var(--muted)">${h}</span>`;
 }
 
 function ppBadge(txt, cor, bg){ return `<span class="pp-badge" style="color:${cor};background:${bg}">${txt}</span>`; }
@@ -32326,7 +32360,7 @@ function ppDesenhar(){
     return `<div class="pp-linha">
       ${editavel ? `<input type="checkbox" class="pp-chk" data-i="${i}" checked onchange="ppAtualizarBotao()" style="width:18px;height:18px;flex:0 0 auto">` : ''}
       <div class="pp-ord">${l.ordem}º</div>
-      <div class="pp-prod"><span class="pp-cod">${esc(l.codigo)}</span> ${esc(l.nome)}<br>${tempo}</div>
+      <div class="pp-prod"><span class="pp-cod">${esc(l.codigo)}</span> ${esc(l.nome)}<br>${tempo}<br>${ppHtmlEstoque(l.codigo, editavel ? i : 'x'+l.ordem, l.qtd)}</div>
       <div class="pp-qtd">${editavel ? `<input type="number" min="0" step="1" id="pp-q-${i}" value="${l.qtd}" oninput="ppAtualizarBotao()" style="width:80px;text-align:right">` : `<strong>${l.qtd.toLocaleString('pt-BR')}</strong>`} un</div>
       <div class="pp-dest">${destino}<br>${motivo}</div>
     </div>`;
@@ -32378,6 +32412,12 @@ function ppDesenhar(){
 }
 
 function ppAtualizarBotao(){
+  document.querySelectorAll('.pp-chk').forEach(ch => {
+    const m = document.getElementById('pp-max-'+ch.dataset.i);
+    if(!m) return;
+    const falta = (Number(document.getElementById('pp-q-'+ch.dataset.i)?.value)||0) > Number(m.dataset.max);
+    m.style.color = falta ? '#dc2626' : '#166534'; m.style.fontWeight = falta ? '700' : '600';
+  });
   const b = document.getElementById('pp-btn-gerar');
   if(!b) return;
   const n = [...document.querySelectorAll('.pp-chk:checked')].filter(ch => (Number(document.getElementById('pp-q-'+ch.dataset.i)?.value)||0) > 0).length;
