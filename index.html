@@ -366,7 +366,7 @@ tbody td{padding:11px 16px;font-size:14px}
            navegador está servindo cache. Atualizado a cada entrega. -->
       <span id="build-stamp" title="Versão publicada — se não bater com a última entrega, o GitHub Pages não publicou ou o navegador está com cache antigo"
             style="font-size:11px;font-weight:600;color:rgba(255,255,255,.85);background:rgba(255,255,255,.12);padding:3px 9px;border-radius:20px;margin:0 4px;white-space:nowrap;cursor:help"
-            onclick="alert('Versão desta build: 11/12/2026 14:40\n\nSe não for a mais recente, force o recarregamento com Ctrl+F5 ou verifique se o deploy do GitHub Pages falhou.')">v 11/12/2026 14:40</span>
+            onclick="alert('Versão desta build: 15/12/2026 09:06\n\nSe não for a mais recente, force o recarregamento com Ctrl+F5 ou verifique se o deploy do GitHub Pages falhou.')">v 15/12/2026 09:06</span>
       <button class="btn-sair" onclick="sair()">Sair</button>
     </div>
   </div>
@@ -21315,12 +21315,16 @@ async function _salvarClienteInterno(){
     ? (vendSelEl.value ? vendSelEl.options[vendSelEl.selectedIndex].textContent : '')
     : usuarioLogado.nome;
 
-  if(!vendedorId){
+  const codigoEdicao = document.getElementById('cli-codigo-edicao').value;
+  // Editar o cadastro NÃO troca o vendedor do cliente: só o admin troca, pelo campo "Vendedor
+  // Responsável". Antes, quem não era admin virava o vendedor do cliente só por salvar uma edição.
+  const manterVendedor = !!codigoEdicao && !usuarioLogado.admin;
+
+  if(!vendedorId && !manterVendedor){
     toast('Selecione um vendedor responsável. Não é permitido cadastrar cliente sem vendedor vinculado.','error');
     return;
   }
 
-  const codigoEdicao = document.getElementById('cli-codigo-edicao').value;
   const cpfCnpj = document.getElementById('cli-cpf').value;
   const cpfCnpjLimpo = (cpfCnpj||'').replace(/\D/g,'');
 
@@ -21356,10 +21360,12 @@ async function _salvarClienteInterno(){
     complemento: complementoVal,
     bairro: bairroVal,
     cep:document.getElementById('cli-cep').value,
-    alerta:document.getElementById('cli-alerta').value.trim(),
-    vendedor_id: vendedorId,
-    vendedor_nome: vendedorNome
+    alerta:document.getElementById('cli-alerta').value.trim()
   };
+  if(!manterVendedor){
+    dados.vendedor_id = vendedorId;
+    dados.vendedor_nome = vendedorNome;
+  }
   if(usuarioLogado.admin){
     dados.credito = Number(document.getElementById('cli-credito').value) || 0;
   }
