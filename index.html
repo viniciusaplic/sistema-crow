@@ -366,7 +366,7 @@ tbody td{padding:11px 16px;font-size:14px}
            navegador está servindo cache. Atualizado a cada entrega. -->
       <span id="build-stamp" title="Versão publicada — se não bater com a última entrega, o GitHub Pages não publicou ou o navegador está com cache antigo"
             style="font-size:11px;font-weight:600;color:rgba(255,255,255,.85);background:rgba(255,255,255,.12);padding:3px 9px;border-radius:20px;margin:0 4px;white-space:nowrap;cursor:help"
-            onclick="alert('Versão desta build: 15/12/2026 09:06\n\nSe não for a mais recente, force o recarregamento com Ctrl+F5 ou verifique se o deploy do GitHub Pages falhou.')">v 15/12/2026 09:06</span>
+            onclick="alert('Versão desta build: 15/12/2026 14:35\n\nSe não for a mais recente, force o recarregamento com Ctrl+F5 ou verifique se o deploy do GitHub Pages falhou.')">v 15/12/2026 14:35</span>
       <button class="btn-sair" onclick="sair()">Sair</button>
     </div>
   </div>
@@ -15072,6 +15072,30 @@ function enfLerPdfItemQtdeCodigo(linhas){
   return { layout: 'Item / Qtde / Codigo', linhas: out, totalDoc: mt ? enfNum(mt[1]) : null, numDoc };
 }
 
+// Layout "Vale" (ex.: METALÚRGICA WASEK): Código | Produto | Un. | Qtde PC | Qtde KG | KG M.P | Preço Unit. | Valor total.
+// O PDF traz duas vias do mesmo vale — só a primeira é lida (para em "Observações").
+function enfLerPdfVale(linhas){
+  const iCab = linhas.findIndex(l => /^C[oó]digo Produto Un\.? Qtde PC/i.test(l.texto));
+  if(iCab < 0) return null;
+  const reItem = /^(\S+) (.+?) ([A-ZÇ]{1,3}) ([\d.]+,\d+) ([\d.]+,\d+) ([\d.]+,\d+) ([\d.]+,\d+) ([\d.]+,\d{2})$/;
+  const out = [];
+  for(let i = iCab + 1; i < linhas.length; i++){
+    const t = linhas[i].texto;
+    if(/^Observa[cç][oõ]es/i.test(t) || /^Emitente/i.test(t)) break;
+    const m = t.match(reItem);
+    if(!m) continue;
+    out.push({ seq: out.length + 1, cod: m[1], desc: m[2], qtd: enfNum(m[4]), un: m[3], preco: enfNum(m[7]),
+      ipiUnit: null, stUnit: 0, total: enfNum(m[8]) });
+  }
+  // Total para conferir: "Valor á Receber" menos "Impostos"
+  const lt = linhas.find(l => /Valor [áa] Receber/i.test(l.texto));
+  const mt = lt ? lt.texto.match(/Valor [áa] Receber\s*([\d.]+,\d{2})/i) : null;
+  const mi = lt ? lt.texto.match(/Impostos\s*([\d.]+,\d{2})/i) : null;
+  const totalDoc = mt ? enfNum(mt[1]) - (mi ? enfNum(mi[1]) : 0) : null;
+  const numDoc = (linhas.find(l => /N[ºo°] Vale/i.test(l.texto))?.texto.match(/N[ºo°] Vale\s*(\d+)/i) || [])[1] || '';
+  return { layout: 'Vale (WASEK)', linhas: out, totalDoc, numDoc };
+}
+
 function enfEscolherArquivoFornecedor(){
   if(!ENF) return;
   const inp = document.createElement('input');
@@ -15084,7 +15108,7 @@ function enfEscolherArquivoFornecedor(){
       try {
         const linhas = await enfLinhasPdf(await f.arrayBuffer());
         if(!linhas.length){ problemas.push(`${f.name}: o PDF é uma imagem (escaneado), não tem texto para ler — lance à mão.`); continue; }
-        const r = enfLerPdfMirac(linhas) || enfLerPdfPedVenda(linhas) || enfLerPdfItemQtdeCodigo(linhas) || enfLerPdfSemCodigo(linhas);
+        const r = enfLerPdfMirac(linhas) || enfLerPdfPedVenda(linhas) || enfLerPdfItemQtdeCodigo(linhas) || enfLerPdfVale(linhas) || enfLerPdfSemCodigo(linhas);
         if(!r || !r.linhas.length){ problemas.push(`${f.name}: formato de PDF ainda não reconhecido pelo sistema — lance à mão.`); continue; }
         lidos.push({ arquivo: f.name, ...r });
       } catch(e){
