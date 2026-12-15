@@ -366,7 +366,7 @@ tbody td{padding:11px 16px;font-size:14px}
            navegador está servindo cache. Atualizado a cada entrega. -->
       <span id="build-stamp" title="Versão publicada — se não bater com a última entrega, o GitHub Pages não publicou ou o navegador está com cache antigo"
             style="font-size:11px;font-weight:600;color:rgba(255,255,255,.85);background:rgba(255,255,255,.12);padding:3px 9px;border-radius:20px;margin:0 4px;white-space:nowrap;cursor:help"
-            onclick="alert('Versão desta build: 15/12/2026 15:30\n\nSe não for a mais recente, force o recarregamento com Ctrl+F5 ou verifique se o deploy do GitHub Pages falhou.')">v 15/12/2026 15:30</span>
+            onclick="alert('Versão desta build: 15/12/2026 16:05\n\nSe não for a mais recente, force o recarregamento com Ctrl+F5 ou verifique se o deploy do GitHub Pages falhou.')">v 15/12/2026 16:05</span>
       <button class="btn-sair" onclick="sair()">Sair</button>
     </div>
   </div>
@@ -15136,6 +15136,28 @@ function enfLerPdfDanfeWasek(linhas){
   return { layout: 'DANFE (WASEK)', tipo: 'nf', linhas: out, totalDoc, numDoc };
 }
 
+// Layout "Código Descrição Unid Quantidade Valor Unit. Valor Total" (ex.: NOVA HIPER METAIS).
+// Pode ter desconto no total ("DESCONTO:"): a prévia oferece ratear o desconto nos preços.
+function enfLerPdfCodDescUnid(linhas){
+  const iCab = linhas.findIndex(l => /^C[oó]digo Descri[cç][aã]o Unid\.? Quantidade Valor Unit/i.test(l.texto));
+  if(iCab < 0) return null;
+  const reItem = /^(\S+) (.+) ([A-Z]{1,3}) ([\d.]+,\d+) ([\d.]+,\d+) ([\d.]+,\d{2})$/;
+  const out = [];
+  for(let i = iCab + 1; i < linhas.length; i++){
+    const t = linhas[i].texto;
+    if(/^TOTAL/i.test(t) || /^OBSERVA/i.test(t)) break;
+    const m = t.match(reItem);
+    if(!m) continue;
+    out.push({ seq: out.length + 1, cod: m[1], desc: m[2], qtd: enfNum(m[4]), un: m[3], preco: enfNum(m[5]),
+      ipiUnit: null, stUnit: 0, total: enfNum(m[6]) });
+  }
+  const valorApos = re => { const l = linhas.find(x => re.test(x.texto)); const m = l ? l.texto.match(/([\d.]+,\d{2})\s*$/) : null; return m ? enfNum(m[1]) : null; };
+  const totalDoc = valorApos(/^TOTAL DO OR[CÇ]AMENTO/i) ?? valorApos(/^TOTAL\b/i);
+  const desconto = valorApos(/^DESCONTO/i) || 0;
+  const numDoc = (linhas.find(l => /PEDIDO\s+\d+/i.test(l.texto))?.texto.match(/PEDIDO\s+(\d+(?:\/\w+)?)/i) || [])[1] || '';
+  return { layout: 'Código / Descrição / Unid', linhas: out, totalDoc, desconto, numDoc };
+}
+
 function enfEscolherArquivoFornecedor(){
   if(!ENF) return;
   const inp = document.createElement('input');
@@ -15148,7 +15170,7 @@ function enfEscolherArquivoFornecedor(){
       try {
         const linhas = await enfLinhasPdf(await f.arrayBuffer());
         if(!linhas.length){ problemas.push(`${f.name}: o PDF é uma imagem (escaneado), não tem texto para ler — lance à mão.`); continue; }
-        const r = enfLerPdfDanfeWasek(linhas) || enfLerPdfMirac(linhas) || enfLerPdfPedVenda(linhas) || enfLerPdfItemQtdeCodigo(linhas) || enfLerPdfVale(linhas) || enfLerPdfSemCodigo(linhas);
+        const r = enfLerPdfDanfeWasek(linhas) || enfLerPdfMirac(linhas) || enfLerPdfPedVenda(linhas) || enfLerPdfItemQtdeCodigo(linhas) || enfLerPdfVale(linhas) || enfLerPdfCodDescUnid(linhas) || enfLerPdfSemCodigo(linhas);
         if(!r || !r.linhas.length){ problemas.push(`${f.name}: formato de PDF ainda não reconhecido pelo sistema — lance à mão.`); continue; }
         lidos.push({ arquivo: f.name, ...r });
       } catch(e){
@@ -15172,6 +15194,14 @@ function enfPreviaArquivoFornecedor(lidos, problemas){
     return { ...l, arquivo: d.arquivo, numDoc: d.numDoc, tipo: d.tipo || '', cands, porDescricao, escolha: cands.length === 1 ? cands[0].chave : '' };
   }));
   // Vale da WASEK = complemento da NF: o preço do vale vai para "Vale R$/un" e não mexe na quantidade
+  // Desconto no total do documento: ratear nos preços (padrão: sim, a menos que o pedido de compra já tenha desconto lançado)
+  const docsDesc = lidos.filter(d => d.desconto > 0 && d.totalDoc > 0);
+  const descAtivo = {};
+  docsDesc.forEach(d => { descAtivo[d.arquivo] = !(Number(c.desconto) > 0); });
+  const fatorDesc = l => { const d = docsDesc.find(x => x.arquivo === l.arquivo); return d && descAtivo[d.arquivo] ? 1 - d.desconto / d.totalDoc : 1; };
+  linhas.forEach(l => { l.precoDoc = l.preco; });
+  const aplicarDesc = () => linhas.forEach(l => { l.preco = Math.round(l.precoDoc * fatorDesc(l) * 1000000) / 1000000; });
+  aplicarDesc();
   const temVale = linhas.some(l => l.tipo === 'vale');
   let valeComplementar = temVale;
   const ehVale = l => valeComplementar && l.tipo === 'vale';
@@ -15210,7 +15240,7 @@ function enfPreviaArquivoFornecedor(lidos, problemas){
         <td style="padding:5px;font-size:11px">${l.tipo === 'vale' ? '<span class="badge" style="background:#ede9fe;color:#6d28d9;font-size:10px">VALE</span><br>' : l.tipo === 'nf' ? '<span class="badge" style="background:#dbeafe;color:#1e40af;font-size:10px">NF</span><br>' : ''}${esc(l.numDoc || l.arquivo)}</td>
         <td style="padding:5px">${l.cod ? `<strong>${esc(l.cod)}</strong><div style="font-size:10px;color:var(--muted)">${esc(l.desc.slice(0, 45))}</div>` : `<strong style="font-size:11px">${esc(l.desc.slice(0, 50))}</strong><div style="font-size:10px;color:var(--muted)">sem código</div>`}</td>
         <td style="padding:5px;text-align:right">${aj.fator > 1 ? `${enfFmtNum(aj.qtd, 0)}<div style="font-size:10px;color:var(--muted)">${enfFmtNum(l.qtd, 3)} ${esc(l.un)} × ${aj.fator}</div>` : `${enfFmtNum(l.qtd, l.qtd % 1 ? 3 : 0)} ${esc(l.un)}`}</td>
-        <td style="padding:5px;text-align:right">${enfFmtNum(aj.preco, 4)}${aj.fator > 1 ? `<div style="font-size:10px;color:var(--muted)">${enfFmtNum(l.preco, 2)}/${esc(l.un)}</div>` : ''}</td>
+        <td style="padding:5px;text-align:right">${enfFmtNum(aj.preco, 4)}${l.precoDoc !== l.preco ? `<div style="font-size:10px;color:var(--muted)">doc. ${enfFmtNum(l.precoDoc, 4)} − desc.</div>` : ''}${aj.fator > 1 ? `<div style="font-size:10px;color:var(--muted)">${enfFmtNum(l.preco, 2)}/${esc(l.un)}</div>` : ''}</td>
         <td style="padding:5px;text-align:right">${l.ipiUnit === null ? '—' : l.ipiUnit ? enfFmtNum(l.ipiUnit / (l.preco || 1) * 100, 2) + '%' : '0%'}</td>
         <td style="padding:5px"><select data-i="${i}" class="enf-arq-sel" style="max-width:240px;padding:3px;font-size:12px">${optsItens(l.escolha)}</select></td>
         <td style="padding:5px;font-size:11px">${sit}${difs.length ? '<br><span style="color:#b45309">' + difs.join(' · ') + '</span>' : ''}</td></tr>`;
@@ -15224,6 +15254,7 @@ function enfPreviaArquivoFornecedor(lidos, problemas){
     }).join('');
     document.getElementById('enf-arq-conteudo').innerHTML = `
       <div style="font-size:12px;margin-bottom:8px">${conf}${problemas.length ? `<div style="color:#b45309;margin-top:4px">${problemas.map(esc).join('<br>')}</div>` : ''}</div>
+      ${docsDesc.map((d, k) => `<label style="display:flex;gap:6px;align-items:center;font-size:12px;margin-bottom:8px;background:#fffbeb;border:1px solid #fde68a;border-radius:6px;padding:6px 10px"><input type="checkbox" class="enf-desc-chk" data-k="${k}" ${descAtivo[d.arquivo] ? 'checked' : ''}> <span><strong>Ratear o desconto de ${fmtMoeda(d.desconto)}</strong> (${enfFmtNum(d.desconto / d.totalDoc * 100, 2)}%) do ${esc(d.arquivo)} nos preços — total ${fmtMoeda(d.totalDoc)} → ${fmtMoeda(d.totalDoc - d.desconto)}${Number(c.desconto) > 0 ? ` <span style="color:#b45309">· o pedido de compra já tem desconto de ${fmtMoeda(c.desconto)}: se marcar, tire o desconto do pedido para não descontar duas vezes</span>` : ''}</span></label>`).join('')}
       ${temVale ? `<label style="display:flex;gap:6px;align-items:center;font-size:12px;margin-bottom:8px;background:#f5f3ff;border:1px solid #ddd6fe;border-radius:6px;padding:6px 10px"><input type="checkbox" id="enf-vale-comp" ${valeComplementar ? 'checked' : ''}> <span><strong>Vale complementar da NF</strong> — o preço do vale vai para a coluna "Vale R$/un" e soma ao preço da NF (a quantidade vem da NF)</span></label>` : ''}
       <table style="width:100%;border-collapse:collapse;font-size:12px">
         <thead><tr style="background:var(--primary);color:rgba(255,255,255,.9)"><th style="padding:5px;text-align:left">Doc.</th><th style="padding:5px;text-align:left">Código</th><th style="padding:5px;text-align:right">Qtd</th><th style="padding:5px;text-align:right">Preço</th><th style="padding:5px;text-align:right">IPI</th><th style="padding:5px;text-align:left">Item do pedido</th><th style="padding:5px;text-align:left">Situação</th></tr></thead>
@@ -15233,6 +15264,7 @@ function enfPreviaArquivoFornecedor(lidos, problemas){
       <div style="font-size:11px;color:var(--muted);margin-top:8px">Preenche quantidade, preço e IPI % (IPI "—" = o arquivo não traz IPI: fica o IPI % da entrada). Unidade em milheiro/cento é convertida para peças. O ST não vem deste arquivo — ele entra pela planilha da contabilidade.</div>`;
     document.querySelectorAll('.enf-arq-sel').forEach(s => s.onchange = () => { linhas[Number(s.dataset.i)].escolha = s.value; render(); });
     const chkVale = document.getElementById('enf-vale-comp'); if(chkVale) chkVale.onchange = () => { valeComplementar = chkVale.checked; render(); };
+    document.querySelectorAll('.enf-desc-chk').forEach(ch => ch.onchange = () => { descAtivo[docsDesc[Number(ch.dataset.k)].arquivo] = ch.checked; aplicarDesc(); render(); });
   };
 
   document.getElementById('enf-st-overlay')?.remove();
