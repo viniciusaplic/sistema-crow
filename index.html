@@ -366,7 +366,7 @@ tbody td{padding:11px 16px;font-size:14px}
            navegador está servindo cache. Atualizado a cada entrega. -->
       <span id="build-stamp" title="Versão publicada — se não bater com a última entrega, o GitHub Pages não publicou ou o navegador está com cache antigo"
             style="font-size:11px;font-weight:600;color:rgba(255,255,255,.85);background:rgba(255,255,255,.12);padding:3px 9px;border-radius:20px;margin:0 4px;white-space:nowrap;cursor:help"
-            onclick="alert('Versão desta build: 15/12/2026 14:35\n\nSe não for a mais recente, force o recarregamento com Ctrl+F5 ou verifique se o deploy do GitHub Pages falhou.')">v 15/12/2026 14:35</span>
+            onclick="alert('Versão desta build: 15/12/2026 15:30\n\nSe não for a mais recente, force o recarregamento com Ctrl+F5 ou verifique se o deploy do GitHub Pages falhou.')">v 15/12/2026 15:30</span>
       <button class="btn-sair" onclick="sair()">Sair</button>
     </div>
   </div>
@@ -14281,19 +14281,21 @@ function enfCalcular(c, entrada){
     const preco = enfNum(e.preco);
     const ipiPct = enfNum(e.ipi_pct);
     const st = enfNum(e.st);
+    const vale = enfNum(e.vale);           // parte paga fora da NF (vale da WASEK), R$ por unidade — sem IPI
     const ipiUnit = preco * ipiPct / 100;
-    return { chave, idx, item: it, qtd, preco, ipiPct, st, ipiUnit, ipiValor: ipiUnit * qtd, totalItem: (preco + ipiUnit) * qtd };
+    return { chave, idx, item: it, qtd, preco, ipiPct, st, vale, valeTotal: vale * qtd, ipiUnit, ipiValor: ipiUnit * qtd, totalItem: (preco + ipiUnit) * qtd };
   });
   const frete = enfNum(c?.frete);
   const ativos = linhas.filter(l => l.qtd > 0);
-  const base = ativos.reduce((s, l) => s + l.totalItem + l.st, 0);
+  const base = ativos.reduce((s, l) => s + l.totalItem + l.valeTotal + l.st, 0);
   const fretePct = base > 0 ? frete / base : 0;
   linhas.forEach(l => {
-    l.cmv = l.qtd > 0 ? (l.preco + l.ipiUnit + l.st / l.qtd) * (1 + fretePct) : 0;
+    l.cmv = l.qtd > 0 ? (l.preco + l.ipiUnit + l.vale + l.st / l.qtd) * (1 + fretePct) : 0;
   });
   const totalNf = ativos.reduce((s, l) => s + l.totalItem, 0);
+  const totalVale = ativos.reduce((s, l) => s + l.valeTotal, 0);
   const totalSt = ativos.reduce((s, l) => s + l.st, 0);
-  return { linhas, frete, fretePct, base, totalNf, totalSt };
+  return { linhas, frete, fretePct, base, totalNf, totalVale, totalSt };
 }
 
 // CMV anterior de um código: última entrada pronta (pela data da NF) em OUTRO pedido do cache;
@@ -14397,11 +14399,13 @@ function enfRender(){
   const pronta = enfSituacaoPronta({ st_situacao: ENF.st_situacao });
   const scroll = document.getElementById('enf-corpo')?.scrollTop || 0;
 
+  // Coluna "Vale R$/un": só para a WASEK (fatura parte na NF e parte no vale) ou se alguma linha já tem vale
+  const mostrarVale = /WASEK/i.test(c.fornecedor || '') || calc.linhas.some(l => l.vale > 0);
   const linhasHtml = calc.linhas.map(l => {
     const it = l.item;
     const qtdPed = Number(it.qtd) || 0, precoPed = Number(it.preco_unit) || 0;
     const difQtd = Math.abs(l.qtd - qtdPed) > 0.0001;
-    const difPreco = Math.abs(l.preco - precoPed) > 0.005;
+    const difPreco = Math.abs(l.preco + l.vale - precoPed) > 0.005;
     const cf = enfCodigoFornecedorItem(it, c.fornecedor);
     const ant = l.qtd > 0 ? enfCmvAnterior(it.codigo, ENF.id, it.tipo) : null;
     const var_ = ant && ant.cmv > 0 ? (l.cmv - ant.cmv) / ant.cmv : null;
@@ -14413,9 +14417,10 @@ function enfRender(){
       <td style="padding:5px 4px;font-size:11px">${esc(it.nome || '')}</td>
       <td style="padding:5px 4px;text-align:right">${inp('qtd', l.qtd, 64, difQtd)}${difQtd ? `<div style="font-size:10px;color:#b45309">pedido ${enfFmtNum(qtdPed, 0)}</div>` : ''}</td>
       <td style="padding:5px 4px;text-align:right">${inp('preco', l.preco, 76, difPreco)}<div style="font-size:10px;color:var(--muted)">${fmtMoeda(l.preco * l.qtd)}</div>${difPreco ? `<div style="font-size:10px;color:#b45309">pedido ${enfFmtNum(precoPed, 2)}</div>` : ''}</td>
+      ${mostrarVale ? `<td style="padding:5px 4px;text-align:right">${inp('vale', l.vale, 70, false)}<div style="font-size:10px;color:var(--muted)">${fmtMoeda(l.valeTotal)}</div></td>` : ''}
       <td style="padding:5px 4px;text-align:right">${inp('ipi_pct', l.ipiPct, 52, false)}<div style="font-size:10px;color:var(--muted)">${fmtMoeda(l.ipiValor)}</div></td>
       <td style="padding:5px 4px;text-align:right">${inp('st', l.st, 72, false)}</td>
-      <td style="padding:5px 4px;text-align:right;font-weight:600">${fmtMoeda(l.totalItem + l.st)}</td>
+      <td style="padding:5px 4px;text-align:right;font-weight:600">${fmtMoeda(l.totalItem + l.valeTotal + l.st)}</td>
       <td style="padding:5px 4px;text-align:right;font-weight:700;color:var(--success)">${l.qtd > 0 ? 'R$ ' + enfFmtNum(l.cmv, 4) : '—'}</td>
       <td style="padding:5px 4px;text-align:right;font-size:11px;color:${corVar}">${ant ? 'R$ ' + enfFmtNum(ant.cmv, 4) + `<div>${var_ !== null ? enfFmtPct(var_) : ''}${ant.origem === 'cadastro' ? ' (cadastro)' : ''}</div>` : '—'}</td>
     </tr>`;
@@ -14453,8 +14458,9 @@ function enfRender(){
         <thead style="position:sticky;top:0;z-index:1"><tr style="background:var(--primary);color:rgba(255,255,255,.9)">
           <th style="padding:6px 4px;text-align:left">Código</th><th style="padding:6px 4px;text-align:left">Descrição</th>
           <th style="padding:6px 4px;text-align:right">Qtd NF</th><th style="padding:6px 4px;text-align:right">Preço NF</th>
+          ${mostrarVale ? '<th style="padding:6px 4px;text-align:right" title="Parte paga no vale (fora da NF), por unidade">Vale R$/un</th>' : ''}
           <th style="padding:6px 4px;text-align:right">IPI %</th><th style="padding:6px 4px;text-align:right">ST total R$</th>
-          <th style="padding:6px 4px;text-align:right" title="Mercadoria + IPI + ST">Total item</th>
+          <th style="padding:6px 4px;text-align:right" title="Mercadoria + vale + IPI + ST">Total item</th>
           <th style="padding:6px 4px;text-align:right">CMV final</th><th style="padding:6px 4px;text-align:right">CMV anterior</th>
         </tr></thead>
         <tbody>${linhasHtml}</tbody>
@@ -14464,14 +14470,16 @@ function enfRender(){
           const sMerc = at.reduce((s, l) => s + l.preco * l.qtd, 0);
           const sIpi = at.reduce((s, l) => s + l.ipiValor, 0);
           const sSt = at.reduce((s, l) => s + l.st, 0);
+          const sVale = at.reduce((s, l) => s + l.valeTotal, 0);
           const sCusto = at.reduce((s, l) => s + l.cmv * l.qtd, 0);
           const td = 'padding:7px 4px;text-align:right;font-weight:800;border-top:2px solid var(--primary);background:var(--bg)';
           return `<tr><td style="${td};text-align:left" colspan="2">TOTAIS</td>
             <td style="${td}">${enfFmtNum(sQtd, 0)}</td>
             <td style="${td}" title="Σ preço × qtd">${fmtMoeda(sMerc)}<div style="font-size:10px;font-weight:400;color:var(--muted)">mercadoria</div></td>
+            ${mostrarVale ? `<td style="${td}">${fmtMoeda(sVale)}<div style="font-size:10px;font-weight:400;color:var(--muted)">vale</div></td>` : ''}
             <td style="${td}">${fmtMoeda(sIpi)}<div style="font-size:10px;font-weight:400;color:var(--muted)">IPI</div></td>
             <td style="${td}">${fmtMoeda(sSt)}<div style="font-size:10px;font-weight:400;color:var(--muted)">ST</div></td>
-            <td style="${td}">${fmtMoeda(sMerc + sIpi + sSt)}<div style="font-size:10px;font-weight:400;color:var(--muted)">merc. + IPI + ST</div></td>
+            <td style="${td}">${fmtMoeda(sMerc + sVale + sIpi + sSt)}<div style="font-size:10px;font-weight:400;color:var(--muted)">merc.${mostrarVale ? ' + vale' : ''} + IPI + ST</div></td>
             <td style="${td};color:var(--success)" title="Σ CMV final × qtd">${fmtMoeda(sCusto)}<div style="font-size:10px;font-weight:400;color:var(--muted)">custo c/ frete</div></td>
             <td style="${td}"></td></tr>`;
         })()}</tfoot>
@@ -14498,7 +14506,7 @@ function enfRenderResumo(calcPronto){
   const calc = calcPronto || enfCalcular(c, { itens: ENF.itens });
   const desconto = Number(c.desconto) || 0;
   const totalPedido = (c.itens || []).reduce((s, it) => s + (Number(it.qtd) || 0) * (Number(it.preco_unit) || 0) * (1 + (Number(it.ipi_pct) || 0) / 100), 0) - desconto;
-  const totalNf = calc.totalNf - desconto;
+  const totalNf = calc.totalNf + calc.totalVale - desconto;   // NF + vale (a WASEK cobra as duas partes)
   const difTotal = totalNf - totalPedido;
   const dias = enfDiasCondicao(c.condicao_pagamento);
   let parcelasHtml;
@@ -14523,6 +14531,7 @@ function enfRenderResumo(calcPronto){
   el.innerHTML = `<div style="display:flex;gap:18px;flex-wrap:wrap;margin:10px 0 14px">
     <div style="flex:1;min-width:240px;font-size:13px;background:var(--bg);border-radius:8px;padding:10px 14px;align-self:flex-start">
       <div>Mercadoria + IPI (NF conferida): <strong>${fmtMoeda(calc.totalNf)}</strong></div>
+      ${calc.totalVale ? `<div>Vale (fora da NF): <strong>${fmtMoeda(calc.totalVale)}</strong> → NF + vale ${fmtMoeda(calc.totalNf + calc.totalVale)}</div>` : ''}
       <div>ST total: <strong>${fmtMoeda(calc.totalSt)}</strong></div>
       <div>Frete (CT-e): <strong>${fmtMoeda(calc.frete)}</strong> → ${(calc.fretePct * 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}% sobre o custo</div>
       ${desconto ? `<div>Desconto do pedido: <strong style="color:#dc2626">- ${fmtMoeda(desconto)}</strong></div>` : ''}
@@ -14532,7 +14541,7 @@ function enfRenderResumo(calcPronto){
       ${parcelasHtml}
       <div style="font-size:12px;margin-top:6px">Total pelo pedido ${fmtMoeda(totalPedido)} · pela NF ${fmtMoeda(totalNf)}
         ${Math.abs(difTotal) > 0.01 ? `<strong style="color:#dc2626"> · diferença ${fmtMoeda(difTotal)} — ajuste o pedido se a NF estiver certa</strong>` : ' <span style="color:#166534">· bate ✓</span>'}</div>
-      <div style="font-size:11px;color:var(--muted);margin-top:2px">Mercadoria + IPI − desconto. ST (guia) e frete (CT-e) são pagos à parte e não entram nas parcelas.</div>
+      <div style="font-size:11px;color:var(--muted);margin-top:2px">Mercadoria + IPI${calc.totalVale ? ' + vale' : ''} − desconto. ST (guia) e frete (CT-e) são pagos à parte e não entram nas parcelas.</div>
     </div>
   </div>`;
 }
@@ -14563,7 +14572,10 @@ async function enfAtualizarPedido(dados){
   }
   const novos = arr.map((it, idx) => {
     const e = ENF.itens[chaveItemCompra(it, idx)];
-    return e ? { ...it, preco_unit: enfNum(e.preco), ipi_pct: enfNum(e.ipi_pct), st_valor: enfNum(e.st) } : { ...it };
+    if(!e) return { ...it };
+    const pNf = enfNum(e.preco), pVale = enfNum(e.vale), pTot = pNf + pVale;
+    const ipiPct = pVale > 0 && pTot > 0 ? Math.round(pNf * enfNum(e.ipi_pct) / pTot * 10000) / 10000 : enfNum(e.ipi_pct);
+    return { ...it, preco_unit: Math.round(pTot * 1000000) / 1000000, ipi_pct: ipiPct, st_valor: enfNum(e.st) };
   });
   const frete = Number(ENF.c.frete) || 0;
   const brutosV = novos.map(i => (Number(i.qtd) || 0) * (Number(i.preco_unit) || 0));
@@ -15093,7 +15105,35 @@ function enfLerPdfVale(linhas){
   const mi = lt ? lt.texto.match(/Impostos\s*([\d.]+,\d{2})/i) : null;
   const totalDoc = mt ? enfNum(mt[1]) - (mi ? enfNum(mi[1]) : 0) : null;
   const numDoc = (linhas.find(l => /N[ºo°] Vale/i.test(l.texto))?.texto.match(/N[ºo°] Vale\s*(\d+)/i) || [])[1] || '';
-  return { layout: 'Vale (WASEK)', linhas: out, totalDoc, numDoc };
+  return { layout: 'Vale (WASEK)', tipo: 'vale', linhas: out, totalDoc, numDoc };
+}
+
+// DANFE da WASEK (G3 Tech): CÓD. PRODUTO | DESCRIÇÃO | NCM | CSON | CFOP | UN | QUANTIDADE | V.UNIT | V.TOTAL | BC ICMS | V.ICMS | V.IPI | ALÍQ ICMS | ALÍQ IPI.
+// A WASEK fatura parte na NF e parte no Vale: a NF entra como preço NF, o vale como "Vale R$/un" (ver enfLerPdfVale).
+function enfLerPdfDanfeWasek(linhas){
+  if(!linhas.some(l => /WASEK/i.test(l.texto))) return null;
+  const iCab = linhas.findIndex(l => /^C[ÓO]D\.? PRODUTO DESCRI/i.test(l.texto));
+  if(iCab < 0) return null;
+  const reItem = /^(\S+) (.+?) (\d{8}) (\d{3,4}) (\d{4}) ([A-Z]{1,3}) ([\d.]+,\d+) ([\d.]+,\d+) ([\d.]+,\d{2}) ([\d.]+,\d{2}) ([\d.]+,\d{2}) ([\d.]+,\d{2}) ([\d.]+(?:,\d+)?) ([\d.]+,\d{2})$/;
+  const out = [];
+  for(let i = iCab + 1; i < linhas.length; i++){
+    const t = linhas[i].texto;
+    if(/^(DADOS ADICIONAIS|INFORMA[CÇ][OÕ]ES COMPLEMENTARES|INSCRI[CÇ][AÃ]O MUNICIPAL|C[AÁ]LCULO DO ISSQN)/i.test(t)) break;
+    const m = t.match(reItem);
+    if(!m) continue;
+    const qtd = enfNum(m[7]);
+    out.push({ seq: out.length + 1, cod: m[1], desc: m[2], qtd, un: m[6], preco: enfNum(m[8]),
+      ipiUnit: qtd > 0 ? enfNum(m[12]) / qtd : 0, stUnit: 0, total: enfNum(m[9]) });
+  }
+  let totalDoc = null;
+  const iTot = linhas.findIndex(l => /VALOR DOS PRODUTOS/i.test(l.texto));
+  if(iTot >= 0){
+    const lt = linhas.slice(iTot + 1, iTot + 3).find(l => /^[\d.,\s]+$/.test(l.texto));
+    const nums = lt ? lt.texto.match(/[\d.]+,\d{2}/g) : null;
+    if(nums && nums.length) totalDoc = enfNum(nums[nums.length - 1]);
+  }
+  const numDoc = ((linhas.find(l => /^N[ºo°]\s*0*\d+/i.test(l.texto))?.texto.match(/N[ºo°]\s*0*(\d+)/i)) || [])[1] || '';
+  return { layout: 'DANFE (WASEK)', tipo: 'nf', linhas: out, totalDoc, numDoc };
 }
 
 function enfEscolherArquivoFornecedor(){
@@ -15108,7 +15148,7 @@ function enfEscolherArquivoFornecedor(){
       try {
         const linhas = await enfLinhasPdf(await f.arrayBuffer());
         if(!linhas.length){ problemas.push(`${f.name}: o PDF é uma imagem (escaneado), não tem texto para ler — lance à mão.`); continue; }
-        const r = enfLerPdfMirac(linhas) || enfLerPdfPedVenda(linhas) || enfLerPdfItemQtdeCodigo(linhas) || enfLerPdfVale(linhas) || enfLerPdfSemCodigo(linhas);
+        const r = enfLerPdfDanfeWasek(linhas) || enfLerPdfMirac(linhas) || enfLerPdfPedVenda(linhas) || enfLerPdfItemQtdeCodigo(linhas) || enfLerPdfVale(linhas) || enfLerPdfSemCodigo(linhas);
         if(!r || !r.linhas.length){ problemas.push(`${f.name}: formato de PDF ainda não reconhecido pelo sistema — lance à mão.`); continue; }
         lidos.push({ arquivo: f.name, ...r });
       } catch(e){
@@ -15129,14 +15169,19 @@ function enfPreviaArquivoFornecedor(lidos, problemas){
   const linhas = lidos.flatMap(d => d.linhas.map(l => {
     const porDescricao = !l.cod;
     const cands = porDescricao ? enfCandidatosDescricao(l.desc, itens) : itens.filter(x => x.cf.cod && enfCodIgual(x.cf.cod, l.cod));
-    return { ...l, arquivo: d.arquivo, numDoc: d.numDoc, cands, porDescricao, escolha: cands.length === 1 ? cands[0].chave : '' };
+    return { ...l, arquivo: d.arquivo, numDoc: d.numDoc, tipo: d.tipo || '', cands, porDescricao, escolha: cands.length === 1 ? cands[0].chave : '' };
   }));
+  // Vale da WASEK = complemento da NF: o preço do vale vai para "Vale R$/un" e não mexe na quantidade
+  const temVale = linhas.some(l => l.tipo === 'vale');
+  let valeComplementar = temVale;
+  const ehVale = l => valeComplementar && l.tipo === 'vale';
 
   const render = () => {
     const optsItens = sel => '<option value="">— não ligar —</option>' + itens.map(x =>
       `<option value="${x.chave}" ${x.chave === sel ? 'selected' : ''}>${esc(x.it.codigo)} · ${esc(String(x.it.nome || '').slice(0, 40))}${x.cf.cod ? ' (forn. ' + esc(x.cf.cod) + ')' : ''}</option>`).join('');
-    const porItem = {};
-    linhas.filter(l => l.escolha).forEach(l => { (porItem[l.escolha] = porItem[l.escolha] || []).push(l); });
+    const porItem = {}, valesPorItem = {};
+    linhas.filter(l => l.escolha && !ehVale(l)).forEach(l => { (porItem[l.escolha] = porItem[l.escolha] || []).push(l); });
+    linhas.filter(l => l.escolha && ehVale(l)).forEach(l => { (valesPorItem[l.escolha] = valesPorItem[l.escolha] || []).push(l); });
     const rows = linhas.map((l, i) => {
       let sit, cor = '';
       if(!l.escolha){ sit = l.cands.length > 1 ? `<span style="color:#dc2626;font-weight:700">Código em ${l.cands.length} itens — escolha</span>` : '<span style="color:#dc2626;font-weight:700">Não encontrado no pedido</span>'; cor = '#fef2f2'; }
@@ -15145,12 +15190,24 @@ function enfPreviaArquivoFornecedor(lidos, problemas){
       const it = l.escolha ? itens.find(x => x.chave === l.escolha).it : null;
       const aj = enfAjusteUnidade(l, it);
       const difs = [];
-      if(it && Math.abs(aj.qtd - (Number(it.qtd) || 0)) > 0.0001) difs.push(`qtd pedido ${enfFmtNum(it.qtd, 0)}`);
-      if(it && Math.abs(aj.preco - (Number(it.preco_unit) || 0)) > 0.005) difs.push(`preço pedido ${enfFmtNum(it.preco_unit, 4)}`);
+      if(ehVale(l)){
+        sit += '<br><span style="color:#7c3aed;font-weight:700">vale: soma ao preço da NF</span>';
+        const nfL = (porItem[l.escolha] || []);
+        const qNf = nfL.length ? nfL.reduce((s, x) => s + enfAjusteUnidade(x, it).qtd, 0) : (ENF.itens[l.escolha]?.qtd || 0);
+        if(it && Math.abs(aj.qtd - qNf) > 0.0001) difs.push(`qtd do vale ≠ qtd da NF (${enfFmtNum(qNf, 0)})`);
+        if(it && nfL.length){
+          const pNf = nfL.reduce((s, x) => s + enfAjusteUnidade(x, it).qtd * enfAjusteUnidade(x, it).preco, 0) / (qNf || 1);
+          if(Math.abs(pNf + aj.preco - (Number(it.preco_unit) || 0)) > 0.005) difs.push(`NF + vale ${enfFmtNum(pNf + aj.preco, 4)} × pedido ${enfFmtNum(it.preco_unit, 4)}`);
+        }
+      } else {
+        if(it && Math.abs(aj.qtd - (Number(it.qtd) || 0)) > 0.0001) difs.push(`qtd pedido ${enfFmtNum(it.qtd, 0)}`);
+        const temValeItem = (valesPorItem[l.escolha] || []).length > 0;
+        if(it && !temValeItem && Math.abs(aj.preco - (Number(it.preco_unit) || 0)) > 0.005) difs.push(`preço pedido ${enfFmtNum(it.preco_unit, 4)}`);
+      }
       if(difs.length && !cor) cor = '#fffbeb';
-      if((porItem[l.escolha] || []).length > 1) sit += '<br><span style="color:#1565c0">item em mais de uma linha: qtd somada, preço médio</span>';
+      if(!ehVale(l) && (porItem[l.escolha] || []).length > 1) sit += '<br><span style="color:#1565c0">item em mais de uma linha: qtd somada, preço médio</span>';
       return `<tr style="border-bottom:1px solid var(--border);${cor ? 'background:' + cor : ''}">
-        <td style="padding:5px;font-size:11px">${esc(l.numDoc || l.arquivo)}</td>
+        <td style="padding:5px;font-size:11px">${l.tipo === 'vale' ? '<span class="badge" style="background:#ede9fe;color:#6d28d9;font-size:10px">VALE</span><br>' : l.tipo === 'nf' ? '<span class="badge" style="background:#dbeafe;color:#1e40af;font-size:10px">NF</span><br>' : ''}${esc(l.numDoc || l.arquivo)}</td>
         <td style="padding:5px">${l.cod ? `<strong>${esc(l.cod)}</strong><div style="font-size:10px;color:var(--muted)">${esc(l.desc.slice(0, 45))}</div>` : `<strong style="font-size:11px">${esc(l.desc.slice(0, 50))}</strong><div style="font-size:10px;color:var(--muted)">sem código</div>`}</td>
         <td style="padding:5px;text-align:right">${aj.fator > 1 ? `${enfFmtNum(aj.qtd, 0)}<div style="font-size:10px;color:var(--muted)">${enfFmtNum(l.qtd, 3)} ${esc(l.un)} × ${aj.fator}</div>` : `${enfFmtNum(l.qtd, l.qtd % 1 ? 3 : 0)} ${esc(l.un)}`}</td>
         <td style="padding:5px;text-align:right">${enfFmtNum(aj.preco, 4)}${aj.fator > 1 ? `<div style="font-size:10px;color:var(--muted)">${enfFmtNum(l.preco, 2)}/${esc(l.un)}</div>` : ''}</td>
@@ -15158,7 +15215,7 @@ function enfPreviaArquivoFornecedor(lidos, problemas){
         <td style="padding:5px"><select data-i="${i}" class="enf-arq-sel" style="max-width:240px;padding:3px;font-size:12px">${optsItens(l.escolha)}</select></td>
         <td style="padding:5px;font-size:11px">${sit}${difs.length ? '<br><span style="color:#b45309">' + difs.join(' · ') + '</span>' : ''}</td></tr>`;
     }).join('');
-    const ligadas = new Set(Object.keys(porItem));
+    const ligadas = new Set([...Object.keys(porItem), ...Object.keys(valesPorItem)]);
     const semLinha = itens.filter(x => !ligadas.has(x.chave));
     const conf = lidos.map(d => {
       const soma = d.linhas.reduce((s, l) => s + l.total, 0);
@@ -15167,6 +15224,7 @@ function enfPreviaArquivoFornecedor(lidos, problemas){
     }).join('');
     document.getElementById('enf-arq-conteudo').innerHTML = `
       <div style="font-size:12px;margin-bottom:8px">${conf}${problemas.length ? `<div style="color:#b45309;margin-top:4px">${problemas.map(esc).join('<br>')}</div>` : ''}</div>
+      ${temVale ? `<label style="display:flex;gap:6px;align-items:center;font-size:12px;margin-bottom:8px;background:#f5f3ff;border:1px solid #ddd6fe;border-radius:6px;padding:6px 10px"><input type="checkbox" id="enf-vale-comp" ${valeComplementar ? 'checked' : ''}> <span><strong>Vale complementar da NF</strong> — o preço do vale vai para a coluna "Vale R$/un" e soma ao preço da NF (a quantidade vem da NF)</span></label>` : ''}
       <table style="width:100%;border-collapse:collapse;font-size:12px">
         <thead><tr style="background:var(--primary);color:rgba(255,255,255,.9)"><th style="padding:5px;text-align:left">Doc.</th><th style="padding:5px;text-align:left">Código</th><th style="padding:5px;text-align:right">Qtd</th><th style="padding:5px;text-align:right">Preço</th><th style="padding:5px;text-align:right">IPI</th><th style="padding:5px;text-align:left">Item do pedido</th><th style="padding:5px;text-align:left">Situação</th></tr></thead>
         <tbody>${rows}</tbody></table>
@@ -15174,6 +15232,7 @@ function enfPreviaArquivoFornecedor(lidos, problemas){
         ${semLinha.map(x => `<div>• <strong>${esc(x.it.codigo)}</strong> ${esc(x.it.nome || '')}${x.cf.cod ? ' — cód. fornecedor ' + esc(x.cf.cod) : ' — <span style="color:#dc2626;font-weight:700">Código do fornecedor não cadastrado — atualize o cadastro do item</span>'}</div>`).join('')}</div>` : ''}
       <div style="font-size:11px;color:var(--muted);margin-top:8px">Preenche quantidade, preço e IPI % (IPI "—" = o arquivo não traz IPI: fica o IPI % da entrada). Unidade em milheiro/cento é convertida para peças. O ST não vem deste arquivo — ele entra pela planilha da contabilidade.</div>`;
     document.querySelectorAll('.enf-arq-sel').forEach(s => s.onchange = () => { linhas[Number(s.dataset.i)].escolha = s.value; render(); });
+    const chkVale = document.getElementById('enf-vale-comp'); if(chkVale) chkVale.onchange = () => { valeComplementar = chkVale.checked; render(); };
   };
 
   document.getElementById('enf-st-overlay')?.remove();
@@ -15196,8 +15255,14 @@ function enfPreviaArquivoFornecedor(lidos, problemas){
   document.getElementById('enf-arq-ok').onclick = () => {
     const naoLig = linhas.filter(l => !l.escolha);
     if(naoLig.length && !confirm(`${naoLig.length} linha(s) do arquivo não estão ligadas a nenhum item do pedido e serão ignoradas.\n\nContinuar?`)) return;
-    const porItem = {};
-    linhas.filter(l => l.escolha).forEach(l => { (porItem[l.escolha] = porItem[l.escolha] || []).push(l); });
+    const porItem = {}, valesPorItem = {};
+    linhas.filter(l => l.escolha && !ehVale(l)).forEach(l => { (porItem[l.escolha] = porItem[l.escolha] || []).push(l); });
+    linhas.filter(l => l.escolha && ehVale(l)).forEach(l => { (valesPorItem[l.escolha] = valesPorItem[l.escolha] || []).push(l); });
+    // NF de mais de um documento: preenche o nº da NF da entrada se estiver vazio
+    if(!String(ENF.nfs || '').trim()){
+      const nums = [...new Set(lidos.filter(d => d.tipo === 'nf' && d.numDoc).map(d => d.numDoc))];
+      if(nums.length) ENF.nfs = nums.join(' / ');
+    }
     Object.entries(porItem).forEach(([chave, ls]) => {
       if(!ENF.itens[chave]) return;
       const it = itens.find(x => x.chave === chave)?.it;
@@ -15213,10 +15278,19 @@ function enfPreviaArquivoFornecedor(lidos, problemas){
         ENF.itens[chave].ipi_pct = valorDoc > 0 ? Math.round(ipi / valorDoc * 100 * 10000) / 10000 : 0;
       }
     });
+    // Vale: R$ por unidade = valor do vale ÷ quantidade da entrada (que veio da NF)
+    Object.entries(valesPorItem).forEach(([chave, ls]) => {
+      if(!ENF.itens[chave]) return;
+      const it = itens.find(x => x.chave === chave)?.it;
+      const valor = ls.reduce((s, l) => { const aj = enfAjusteUnidade(l, it); return s + aj.qtd * aj.preco; }, 0);
+      const qBase = enfNum(ENF.itens[chave].qtd) || ls.reduce((s, l) => s + enfAjusteUnidade(l, it).qtd, 0);
+      ENF.itens[chave].vale = qBase > 0 ? Math.round(valor / qBase * 1000000) / 1000000 : 0;
+    });
     ENF.alterado = true;
     ov.remove();
     enfRender();
-    toast(`✓ ${Object.keys(porItem).length} item(ns) preenchidos pelo arquivo. Confira e clique em Salvar.`, 'success');
+    const nVale = Object.keys(valesPorItem).length;
+    toast(`✓ ${Object.keys(porItem).length} item(ns) preenchidos pela NF/arquivo${nVale ? ` e ${nVale} com vale` : ''}. Confira e clique em Salvar.`, 'success');
   };
 }
 
